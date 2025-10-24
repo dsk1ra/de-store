@@ -1,0 +1,133 @@
+services:
+  # PostgreSQL Database for Auth Service
+  postgres-auth:
+    image: postgres:15-alpine
+    container_name: destore-postgres-auth
+    environment:
+      POSTGRES_DB: auth_db
+      POSTGRES_USER: destore
+      POSTGRES_PASSWORD: destore123
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-auth-data:/var/lib/postgresql/data
+    networks:
+      - destore-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U destore -d auth_db" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # PostgreSQL Database for Pricing Service
+  postgres-pricing:
+    image: postgres:15-alpine
+    container_name: destore-postgres-pricing
+    environment:
+      POSTGRES_DB: pricing_db
+      POSTGRES_USER: destore
+      POSTGRES_PASSWORD: destore123
+    ports:
+      - "5434:5432"
+    volumes:
+      - postgres-pricing-data:/var/lib/postgresql/data
+    networks:
+      - destore-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U destore -d pricing_db" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  eureka-server:
+    build:
+      context: ../eureka-server
+      dockerfile: Dockerfile
+    container_name: destore-eureka-server
+    ports:
+      - "8761:8761"
+    networks:
+      - destore-network
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8761/actuator/health" ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+  auth-service:
+    build:
+      context: ../auth-service
+      dockerfile: Dockerfile
+    container_name: destore-auth-service
+    ports:
+      - "8081:8081"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-auth:5432/auth_db
+      SPRING_DATASOURCE_USERNAME: destore
+      SPRING_DATASOURCE_PASSWORD: destore123
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      MANAGEMENT_ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
+    depends_on:
+      postgres-auth:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - destore-network
+    restart: unless-stopped
+
+  # Pricing Service
+  pricing-service:
+    build:
+      context: ../pricing-service
+      dockerfile: Dockerfile
+    container_name: destore-pricing-service
+    ports:
+      - "8082:8082"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-pricing:5432/pricing_db
+      SPRING_DATASOURCE_USERNAME: destore
+      SPRING_DATASOURCE_PASSWORD: destore123
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      MANAGEMENT_ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
+    depends_on:
+      postgres-pricing:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - destore-network
+    restart: unless-stopped
+  api-gateway:
+    build:
+      context: ../api-gateway
+      dockerfile: Dockerfile
+    container_name: destore-api-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      AUTH_SERVICE_URL: http://auth-service:8081
+      PRICING_SERVICE_URL: http://pricing-service:8082
+      INVENTORY_SERVICE_URL: http://inventory-service:8083
+      FINANCE_SERVICE_URL: http://finance-service:8084
+      NOTIFICATION_SERVICE_URL: http://notification-service:8085
+    depends_on:
+      - auth-service
+      - pricing-service
+      - inventory-service
+      - finance-service
+      - notification-service
+    networks:
+      - destore-network
+    restart: unless-stopped
+
+volumes:
+  postgres-auth-data:
+  postgres-pricing-data:
+  postgres-inventory-data:
+  postgres-finance-data:
+  postgres-notification-data:
+
+
+networks:
+  destore-network:
+    driver: bridge
