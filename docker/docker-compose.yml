@@ -38,6 +38,44 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # PostgreSQL Database for Inventory Service
+  postgres-inventory:
+    image: postgres:15-alpine
+    container_name: destore-postgres-inventory
+    environment:
+      POSTGRES_DB: inventory_db
+      POSTGRES_USER: destore
+      POSTGRES_PASSWORD: destore123
+    ports:
+      - "5435:5432"
+    volumes:
+      - postgres-inventory-data:/var/lib/postgresql/data
+    networks:
+      - destore-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U destore -d inventory_db" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: destore-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: destore
+      RABBITMQ_DEFAULT_PASS: destore123
+    ports:
+      - "5672:5672" # AMQP port
+      - "15672:15672" # Management UI
+    networks:
+      - destore-network
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Eureka Service Discovery
   eureka-server:
     build:
       context: ../eureka-server
@@ -91,6 +129,35 @@ services:
       MANAGEMENT_ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
     depends_on:
       postgres-pricing:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - destore-network
+    restart: unless-stopped
+
+  # Inventory Service
+  inventory-service:
+    build:
+      context: ../inventory-service
+      dockerfile: Dockerfile
+    container_name: destore-inventory-service
+    ports:
+      - "8083:8083"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-inventory:5432/inventory_db
+      SPRING_DATASOURCE_USERNAME: destore
+      SPRING_DATASOURCE_PASSWORD: destore123
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: destore
+      SPRING_RABBITMQ_PASSWORD: destore123
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      MANAGEMENT_ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
+    depends_on:
+      postgres-inventory:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
       eureka-server:
         condition: service_healthy
