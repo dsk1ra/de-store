@@ -36,6 +36,8 @@
         <module>common</module>
         <module>eureka-server</module>
         <module>auth-service</module>
+        <module>pricing-service</module>
+        <module>inventory-service</module>
         <module>api-gateway</module>
     </modules>
 
