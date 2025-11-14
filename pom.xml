@@ -38,6 +38,7 @@
         <module>auth-service</module>
         <module>pricing-service</module>
         <module>inventory-service</module>
+        <module>finance-service</module>
         <module>api-gateway</module>
     </modules>
 
