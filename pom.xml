@@ -39,6 +39,7 @@
         <module>pricing-service</module>
         <module>inventory-service</module>
         <module>finance-service</module>
+        <module>finance-approval-automation</module>
         <module>api-gateway</module>
     </modules>
 
