@@ -29,6 +29,23 @@ eureka:
     prefer-ip-address: true
     instance-id: ${spring.application.name}:${server.port}
 
+# Distributed Tracing
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: http://localhost:9411/api/v2/spans
+
 jwt:
   secret: ${JWT_SECRET:MySecretKeyForDEStoreApplicationMustBe256BitsOrLongerForHS256Algorithm}
   expiration: ${JWT_EXPIRATION:3600000} # 1 hour in milliseconds
