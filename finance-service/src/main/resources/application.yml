@@ -38,6 +38,26 @@ eureka:
     prefer-ip-address: true
     instance-id: ${spring.application.name}:${server.port}
 
+# Circuit Breaker Configuration
+resilience4j:
+  circuitbreaker:
+    instances:
+      finance-approval-automation:
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10000
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+  retry:
+    instances:
+      finance-approval-automation:
+        max-attempts: 3
+        wait-duration: 1000
+  timelimiter:
+    instances:
+      finance-approval-automation:
+        timeout-duration: 10s
+
 enabling:
   service:
     url: http://localhost:9000
