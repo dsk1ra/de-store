@@ -111,6 +111,18 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+
+  # Zipkin Distributed Tracing
+  zipkin:
+    image: openzipkin/zipkin:latest
+    container_name: destore-zipkin
+    ports:
+      - "9411:9411"
+    networks:
+      - destore-network
+    restart: unless-stopped
+
+  # Authentication Service
   auth-service:
     build:
       context: ../auth-service
