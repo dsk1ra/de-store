@@ -58,6 +58,26 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # PostgreSQL Database for Finance Service
+  postgres-finance:
+    image: postgres:15-alpine
+    container_name: destore-postgres-finance
+    environment:
+      POSTGRES_DB: finance_db
+      POSTGRES_USER: destore
+      POSTGRES_PASSWORD: destore123
+    ports:
+      - "5436:5432"
+    volumes:
+      - postgres-finance-data:/var/lib/postgresql/data
+    networks:
+      - destore-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U destore -d finance_db" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
   rabbitmq:
     image: rabbitmq:3.12-management-alpine
     container_name: destore-rabbitmq
@@ -91,6 +111,18 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+
+  # Zipkin Distributed Tracing
+  zipkin:
+    image: openzipkin/zipkin:latest
+    container_name: destore-zipkin
+    ports:
+      - "9411:9411"
+    networks:
+      - destore-network
+    restart: unless-stopped
+
+  # Authentication Service
   auth-service:
     build:
       context: ../auth-service
@@ -164,6 +196,61 @@ services:
     networks:
       - destore-network
     restart: unless-stopped
+
+  # Finance Integration Service
+  finance-service:
+    build:
+      context: ../finance-service
+      dockerfile: Dockerfile
+    container_name: destore-finance-service
+    ports:
+      - "8084:8084"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-finance:5432/finance_db
+      SPRING_DATASOURCE_USERNAME: destore
+      SPRING_DATASOURCE_PASSWORD: destore123
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: destore
+      SPRING_RABBITMQ_PASSWORD: destore123
+      ENABLING_SERVICE_URL: http://finance-approval-automation:9000
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      MANAGEMENT_ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
+    depends_on:
+      postgres-finance:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - destore-network
+    restart: unless-stopped
+  finance-approval-automation:
+    build:
+      context: ../finance-approval-automation
+      dockerfile: Dockerfile
+    container_name: destore-finance-approval-automation
+    ports:
+      - "9000:9000"
+    environment:
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: destore
+      SPRING_RABBITMQ_PASSWORD: destore123
+      FINANCE_SERVICE_URL: http://finance-service:8084
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      MANAGEMENT_ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - destore-network
+    restart: unless-stopped
+
+  # API Gateway
   api-gateway:
     build:
       context: ../api-gateway
