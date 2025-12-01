@@ -4,5 +4,6 @@ public enum TransactionType {
     RESTOCK,
     SALE,
     RESERVATION,
+    RELEASE,
     ADJUSTMENT
 }
