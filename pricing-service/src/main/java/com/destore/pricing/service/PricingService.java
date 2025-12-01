@@ -1,21 +1,30 @@
 package com.destore.pricing.service;
 
+import com.destore.messaging.OrderLine;
+import com.destore.messaging.PricingCommand;
+import com.destore.messaging.PricingEvent;
+import com.destore.messaging.Topics;
 import com.destore.pricing.dto.*;
 import com.destore.pricing.entity.Product;
 import com.destore.pricing.entity.Promotion;
+import com.destore.pricing.entity.PromotionType;
+import com.destore.pricing.repository.CustomerTierViewRepository;
 import com.destore.pricing.repository.ProductRepository;
 import com.destore.pricing.repository.PromotionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -24,6 +33,19 @@ public class PricingService {
 
     private final ProductRepository productRepository;
     private final PromotionRepository promotionRepository;
+    private final CustomerTierViewRepository customerTiers;
+    private final KafkaTemplate<String, Object> kafka;
+
+    @Value("${pricing.delivery.base-charge:4.99}")
+    private BigDecimal baseDeliveryCharge;
+
+    @Value("${pricing.delivery.free-over:50.00}")
+    private BigDecimal freeDeliveryThreshold;
+
+    @Value("${pricing.delivery.free-for-tiers:GOLD,PLATINUM}")
+    private String freeDeliveryTiers;
+
+    // ---------------------------------------------------------------- products
 
     @Transactional
     public Product createProduct(ProductRequest request) {
@@ -37,7 +59,6 @@ public class PricingService {
                 .basePrice(request.getBasePrice())
                 .build();
 
-        @SuppressWarnings("null")
         Product saved = productRepository.save(product);
         log.info("Created product: {}", saved.getProductCode());
         return saved;
@@ -54,8 +75,7 @@ public class PricingService {
 
     @Transactional
     public Product updateProduct(String productCode, ProductRequest request) {
-        Product product = productRepository.findByProductCode(productCode)
-                .orElseThrow(() -> new RuntimeException("Product not found: " + productCode));
+        Product product = getProduct(productCode);
 
         if (request.getProductName() != null) {
             product.setProductName(request.getProductName());
@@ -71,10 +91,7 @@ public class PricingService {
 
     @Transactional
     public void deleteProduct(String productCode) {
-        Product product = productRepository.findByProductCode(productCode)
-                .orElseThrow(() -> new RuntimeException("Product not found: " + productCode));
-
-        productRepository.delete(product);
+        productRepository.delete(getProduct(productCode));
         log.info("Deleted product: {}", productCode);
     }
 
@@ -90,45 +107,37 @@ public class PricingService {
                 .toList();
     }
 
+    // ---------------------------------------------------------------- promotions
+
     @Transactional
     public Promotion createPromotion(PromotionRequest request) {
-        // Check if promotion code already exists
         if (promotionRepository.findByPromotionCode(request.getPromotionCode()).isPresent()) {
             throw new com.destore.exception.DuplicateResourceException("Promotion", request.getPromotionCode());
         }
 
-        // Validate dates
-        if (request.getStartDate() != null && request.getEndDate() != null &&
-                request.getStartDate().isAfter(request.getEndDate())) {
-            throw new RuntimeException("Start date cannot be after end date");
+        if (request.getStartDate() != null && request.getEndDate() != null
+                && request.getStartDate().isAfter(request.getEndDate())) {
+            throw new com.destore.exception.InvalidRequestException("Start date cannot be after end date");
         }
 
-        // Validate discountValue based on promotion type
-        validatePromotionDiscount(request);
+        validatePromotionType(request.getPromotionType());
 
         String productsString = request.getApplicableProducts() != null
                 ? String.join(",", request.getApplicableProducts())
                 : "";
 
-        // Normalize: Set discountValue to null for BOGO and THREE_FOR_TWO
-        BigDecimal normalizedDiscountValue = null;
-        // if (request.getPromotionType() == com.destore.pricing.entity.PromotionType.PERCENTAGE_DISCOUNT ||
-        //         request.getPromotionType() == com.destore.pricing.entity.PromotionType.FIXED_AMOUNT) {
-        //     normalizedDiscountValue = request.getDiscountValue();
-        // }
-
         Promotion promotion = Promotion.builder()
                 .promotionCode(request.getPromotionCode())
                 .promotionName(request.getPromotionName())
                 .promotionType(request.getPromotionType())
-                .discountValue(normalizedDiscountValue)
+                // BOGOF, 3-for-2 and free delivery are all quantity rules, not amounts
+                .discountValue(null)
                 .applicableProducts(productsString)
                 .startDate(request.getStartDate())
                 .endDate(request.getEndDate())
                 .active(true)
                 .build();
 
-        @SuppressWarnings("null")
         Promotion saved = promotionRepository.save(promotion);
         log.info("Created promotion: {}", saved.getPromotionCode());
         return saved;
@@ -136,38 +145,42 @@ public class PricingService {
 
     public List<Promotion> getActivePromotions() {
         LocalDate today = LocalDate.now();
-        return promotionRepository.findByActiveTrueAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
-                today, today);
+        return promotionRepository
+                .findByActiveTrueAndStartDateLessThanEqualAndEndDateGreaterThanEqual(today, today);
     }
+
+    // ---------------------------------------------------------------- pricing
 
     public PriceCalculationResponse calculatePrice(PriceCalculationRequest request) {
         BigDecimal subtotal = BigDecimal.ZERO;
         BigDecimal totalDiscount = BigDecimal.ZERO;
         List<String> appliedPromotions = new ArrayList<>();
         List<PriceCalculationResponse.ItemBreakdown> itemBreakdowns = new ArrayList<>();
+        boolean freeDeliveryPromotion = false;
 
-        LocalDate today = LocalDate.now();
-        List<Promotion> activePromotions = promotionRepository
-                .findByActiveTrueAndStartDateLessThanEqualAndEndDateGreaterThanEqual(today, today);
+        List<Promotion> activePromotions = getActivePromotions();
 
         for (PriceCalculationRequest.Item item : request.getItems()) {
             Product product = getProduct(item.getProductCode());
-            BigDecimal itemSubtotal = product.getBasePrice()
-                    .multiply(BigDecimal.valueOf(item.getQuantity()));
+            BigDecimal itemSubtotal = product.getBasePrice().multiply(BigDecimal.valueOf(item.getQuantity()));
             subtotal = subtotal.add(itemSubtotal);
 
             BigDecimal itemDiscount = BigDecimal.ZERO;
 
-            // Apply promotions
             for (Promotion promo : activePromotions) {
-                if (isProductApplicable(promo, item.getProductCode())) {
-                    BigDecimal promoDiscount = calculatePromotionDiscount(
-                            promo, item.getQuantity(), product.getBasePrice());
-                    itemDiscount = itemDiscount.add(promoDiscount);
+                if (!isProductApplicable(promo, item.getProductCode())) {
+                    continue;
+                }
 
-                    if (!appliedPromotions.contains(promo.getPromotionCode())) {
-                        appliedPromotions.add(promo.getPromotionCode());
-                    }
+                if (promo.getPromotionType() == PromotionType.FREE_DELIVERY) {
+                    freeDeliveryPromotion = true;
+                } else {
+                    itemDiscount = itemDiscount.add(
+                            calculatePromotionDiscount(promo, item.getQuantity(), product.getBasePrice()));
+                }
+
+                if (!appliedPromotions.contains(promo.getPromotionCode())) {
+                    appliedPromotions.add(promo.getPromotionCode());
                 }
             }
 
@@ -183,53 +196,129 @@ public class PricingService {
                     .build());
         }
 
+        BigDecimal goodsTotal = subtotal.subtract(totalDiscount);
+        String tier = tierOf(request.getCustomerId());
+        BigDecimal delivery = deliveryCharge(goodsTotal, tier, freeDeliveryPromotion);
+
         return PriceCalculationResponse.builder()
                 .subtotal(subtotal)
                 .promotionalDiscount(totalDiscount)
-                .finalTotal(subtotal.subtract(totalDiscount))
+                .finalTotal(goodsTotal)
+                .deliveryCharge(delivery)
+                .grandTotal(goodsTotal.add(delivery))
+                .customerTier(tier)
                 .appliedPromotions(appliedPromotions)
                 .itemBreakdown(itemBreakdowns)
                 .build();
+    }
+
+    /**
+     * Delivery is free over the basket threshold, on a free-delivery promotion, or as a
+     * standing perk of the upper loyalty tiers.
+     */
+    BigDecimal deliveryCharge(BigDecimal goodsTotal, String tier, boolean freeDeliveryPromotion) {
+        if (freeDeliveryPromotion) {
+            return BigDecimal.ZERO;
+        }
+        if (goodsTotal.compareTo(freeDeliveryThreshold) >= 0) {
+            return BigDecimal.ZERO;
+        }
+        if (tier != null && Set.of(freeDeliveryTiers.split(",")).contains(tier)) {
+            return BigDecimal.ZERO;
+        }
+        return baseDeliveryCharge;
+    }
+
+    // ---------------------------------------------------------------- saga step
+
+    /**
+     * Saga step 1. Prices the basket and replies on the pricing event topic; an unknown
+     * product fails the step before any stock is touched.
+     */
+    public void quoteForOrder(PricingCommand command) {
+        try {
+            PriceCalculationRequest request = PriceCalculationRequest.builder()
+                    .customerId(command.getCustomerId())
+                    .items(command.getLines().stream()
+                            .map(line -> PriceCalculationRequest.Item.builder()
+                                    .productCode(line.getProductCode())
+                                    .quantity(line.getQuantity())
+                                    .build())
+                            .toList())
+                    .build();
+
+            PriceCalculationResponse quote = calculatePrice(request);
+
+            List<OrderLine> pricedLines = quote.getItemBreakdown().stream()
+                    .map(item -> OrderLine.builder()
+                            .productCode(item.getProductCode())
+                            .productName(getProduct(item.getProductCode()).getProductName())
+                            .quantity(item.getQuantity())
+                            .unitPrice(item.getUnitPrice())
+                            .build())
+                    .toList();
+
+            publish(PricingEvent.builder()
+                    .type(PricingEvent.Type.PRICE_QUOTED)
+                    .sagaId(command.getSagaId())
+                    .orderId(command.getOrderId())
+                    .lines(pricedLines)
+                    .subtotal(quote.getSubtotal())
+                    .discount(quote.getPromotionalDiscount())
+                    .deliveryCharge(quote.getDeliveryCharge())
+                    .total(quote.getGrandTotal())
+                    .appliedPromotions(quote.getAppliedPromotions())
+                    .occurredAt(LocalDateTime.now())
+                    .build());
+
+            log.info("Quoted order {} at {} (delivery {})",
+                    command.getOrderId(), quote.getGrandTotal(), quote.getDeliveryCharge());
+
+        } catch (RuntimeException ex) {
+            log.warn("Could not quote order {}: {}", command.getOrderId(), ex.getMessage());
+            publish(PricingEvent.builder()
+                    .type(PricingEvent.Type.PRICE_QUOTE_FAILED)
+                    .sagaId(command.getSagaId())
+                    .orderId(command.getOrderId())
+                    .reason(ex.getMessage())
+                    .occurredAt(LocalDateTime.now())
+                    .build());
+        }
+    }
+
+    // ---------------------------------------------------------------- internals
+
+    private String tierOf(String customerId) {
+        if (customerId == null || customerId.isBlank()) {
+            return null;
+        }
+        return customerTiers.findById(customerId).map(view -> view.getTier()).orElse(null);
     }
 
     private boolean isProductApplicable(Promotion promo, String productCode) {
         if (promo.getApplicableProducts() == null || promo.getApplicableProducts().isEmpty()) {
             return false;
         }
-        List<String> products = Arrays.asList(promo.getApplicableProducts().split(","));
-        return products.contains(productCode);
+        return Arrays.asList(promo.getApplicableProducts().split(",")).contains(productCode);
     }
 
     private BigDecimal calculatePromotionDiscount(Promotion promo, int quantity, BigDecimal unitPrice) {
-        switch (promo.getPromotionType()) {
-            case BOGO:
-                int freeItems = quantity / 2;
-                return unitPrice.multiply(BigDecimal.valueOf(freeItems));
+        return switch (promo.getPromotionType()) {
+            // every second unit is free
+            case BOGO -> unitPrice.multiply(BigDecimal.valueOf(quantity / 2));
+            // cheapest of every three is free
+            case THREE_FOR_TWO -> unitPrice.multiply(BigDecimal.valueOf(quantity / 3));
+            case FREE_DELIVERY -> BigDecimal.ZERO;
+        };
+    }
 
-            case THREE_FOR_TWO:
-                int setsOf3 = quantity / 3;
-                return unitPrice.multiply(BigDecimal.valueOf(setsOf3));
-
-            case FREE_DELIVERY:
-                // Free delivery logic handled elsewhere or just return 0 discount on item price
-                return BigDecimal.ZERO;
-
-            default:
-                return BigDecimal.ZERO;
+    private void validatePromotionType(PromotionType type) {
+        if (type == null) {
+            throw new com.destore.exception.InvalidRequestException("Promotion type is required");
         }
     }
 
-    private void validatePromotionDiscount(PromotionRequest request) {
-        switch (request.getPromotionType()) {
-            case BOGO:
-            case THREE_FOR_TWO:
-            case FREE_DELIVERY:
-                // These promotion types don't use discountValue
-                // It will be set to null during creation
-                break;
-
-            default:
-                throw new IllegalArgumentException("Invalid promotion type: " + request.getPromotionType());
-        }
+    private void publish(PricingEvent event) {
+        kafka.send(Topics.PRICING_EVENTS, event.getOrderId(), event);
     }
 }

@@ -16,6 +16,9 @@ public class PriceCalculationResponse {
     private BigDecimal subtotal;
     private BigDecimal promotionalDiscount;
     private BigDecimal finalTotal;
+    private BigDecimal deliveryCharge;
+    private BigDecimal grandTotal;
+    private String customerTier;
     private List<String> appliedPromotions;
     private List<ItemBreakdown> itemBreakdown;
     

@@ -14,6 +14,9 @@ import java.util.List;
 public class PriceCalculationRequest {
     private List<Item> items;
     
+    /** Optional: tier-exclusive promotions and free delivery depend on it. */
+    private String customerId;
+    
     @Data
     @Builder
     @NoArgsConstructor
