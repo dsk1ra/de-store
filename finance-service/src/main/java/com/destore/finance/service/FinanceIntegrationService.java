@@ -1,238 +1,115 @@
 package com.destore.finance.service;
 
-import com.destore.dto.FinanceApprovalEvent;
-import com.destore.finance.client.ExternalFinanceClient;
+import com.destore.exception.ResourceNotFoundException;
+import com.destore.finance.client.ExternalFinanceGateway;
 import com.destore.finance.dto.*;
 import com.destore.finance.entity.FinanceRequest;
 import com.destore.finance.entity.RequestStatus;
 import com.destore.finance.repository.FinanceRequestRepository;
-import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
-import io.github.resilience4j.retry.annotation.Retry;
+import com.destore.messaging.FinanceCommand;
+import com.destore.messaging.FinanceEvent;
+import com.destore.messaging.Topics;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * Owns the finance request lifecycle and the integration with the external
+ * "Enabling" approval system. The external call is the one genuinely synchronous
+ * hop in the system, which is why it sits behind a circuit breaker.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class FinanceIntegrationService {
 
     private final FinanceRequestRepository financeRequestRepository;
-    private final ExternalFinanceClient externalFinanceClient;
-    private final RabbitTemplate rabbitTemplate;
+    private final ExternalFinanceGateway externalFinance;
+    private final KafkaTemplate<String, Object> kafka;
 
-    @Value("${enabling.service.url}")
-    private String enablingServiceUrl;
+    // ---------------------------------------------------------------- REST entry points
 
-    @Value("${rabbitmq.exchange.finance-approval}")
-    private String financeApprovalExchange;
-
-    @Value("${rabbitmq.routing-key.finance-approval}")
-    private String financeApprovalRoutingKey;
-
-    @Value("${rabbitmq.routing-key.pending-approval}")
-    private String pendingApprovalRoutingKey;
-
+    /** Creates a request and evaluates it against the external system straight away. */
     @Transactional
     public FinanceApprovalResponse requestApproval(FinanceApprovalRequest request) {
-        // Create finance request record in PENDING status
-        String requestId = UUID.randomUUID().toString();
-        FinanceRequest financeRequest = FinanceRequest.builder()
-                .requestId(requestId)
+        FinanceRequest financeRequest = financeRequestRepository.save(FinanceRequest.builder()
+                .requestId(UUID.randomUUID().toString())
                 .customerId(request.getCustomerId())
                 .amount(request.getAmount())
                 .status(RequestStatus.PENDING)
                 .approvalNotes("Request submitted: " + request.getPurpose())
-                .build();
+                .build());
 
-        @SuppressWarnings("null")
-        FinanceRequest saved = financeRequestRepository.save(financeRequest);
+        FinanceRequest evaluated = evaluate(financeRequest);
 
-        log.info("Created finance request {} for customer {} with amount {}", requestId, request.getCustomerId(),
-                request.getAmount());
-
-        // Publish to pending approval queue
-        PendingApprovalMessage message = PendingApprovalMessage.builder()
-                .requestId(requestId)
-                .customerId(request.getCustomerId())
-                .amount(request.getAmount())
-                .purpose(request.getPurpose())
-                .timestamp(LocalDateTime.now())
-                .build();
-
-        rabbitTemplate.convertAndSend(financeApprovalExchange, pendingApprovalRoutingKey, message);
-        log.info("Published pending approval request {} to queue", requestId);
-
-        // Return immediately with PENDING status
         return FinanceApprovalResponse.builder()
-                .requestId(requestId)
-                .status(RequestStatus.PENDING)
-                .approvedAmount(null)
-                .message("Finance request created and added to approval queue")
+                .requestId(evaluated.getRequestId())
+                .status(evaluated.getStatus())
+                .approvedAmount(evaluated.getStatus() == RequestStatus.APPROVED ? evaluated.getAmount() : null)
+                .message(evaluated.getApprovalNotes())
                 .build();
     }
 
-    @Value("${rabbitmq.routing-key.approval-decision}")
-    private String approvalDecisionRoutingKey;
-
+    /** Manual override by a finance officer. */
     @Transactional
     public FinanceApprovalResponse approveRequest(String requestId, String approvedBy, String notes) {
-        FinanceRequest financeRequest = financeRequestRepository.findByRequestId(requestId)
-                .orElseThrow(() -> new IllegalArgumentException("Finance request not found: " + requestId));
+        FinanceRequest request = requirePending(requestId);
 
-        if (financeRequest.getStatus() != RequestStatus.PENDING) {
-            throw new IllegalStateException("Request " + requestId + " is not in PENDING status. Current status: "
-                    + financeRequest.getStatus());
-        }
+        request.setStatus(RequestStatus.APPROVED);
+        request.setExternalReferenceId(requestId);
+        request.setApprovalNotes("Manually approved by " + approvedBy + ". " + (notes == null ? "" : notes));
+        financeRequestRepository.save(request);
 
-        // Publish approval decision to queue for processing
-        ApprovalDecisionMessage decision = ApprovalDecisionMessage.builder()
-                .requestId(requestId)
-                .decision("APPROVED")
-                .decidedBy(approvedBy)
-                .notes(notes)
-                .timestamp(LocalDateTime.now())
-                .build();
-
-        rabbitTemplate.convertAndSend(financeApprovalExchange, approvalDecisionRoutingKey, decision);
-        log.info("Published approval decision for request {} to queue", requestId);
+        publishDecision(request, true, null);
 
         return FinanceApprovalResponse.builder()
                 .requestId(requestId)
-                .status(RequestStatus.PENDING)
-                .approvedAmount(null)
-                .message("Approval decision queued for processing")
+                .status(RequestStatus.APPROVED)
+                .approvedAmount(request.getAmount())
+                .message(request.getApprovalNotes())
                 .build();
-    }
-
-    @Transactional
-    public void processApprovalDecision(String requestId, String approvedBy, String notes) {
-        FinanceRequest financeRequest = financeRequestRepository.findByRequestId(requestId)
-                .orElseThrow(() -> new IllegalArgumentException("Finance request not found: " + requestId));
-
-        if (financeRequest.getStatus() != RequestStatus.PENDING) {
-            log.warn("Request {} is not in PENDING status. Current status: {}", requestId, financeRequest.getStatus());
-            return;
-        }
-
-        try {
-            // Check if the decision already came from the enabling simulator
-            // (auto-processed from queue)
-            if ("ENABLING_SIMULATOR".equals(approvedBy)) {
-                // Decision was already made by the simulator via queue processing
-                // Just apply the decision directly without calling the REST API again
-                financeRequest.setStatus(RequestStatus.APPROVED);
-                financeRequest.setExternalReferenceId(requestId);
-                financeRequest.setApprovalNotes("Approved by: " + approvedBy + ". " + (notes != null ? notes : ""));
-                financeRequestRepository.save(financeRequest);
-
-                // Publish approval event
-                publishApprovalEvent(financeRequest, true, notes != null ? notes : "Approved via queue processing");
-
-                log.info("Processed approval for finance request {} by {}", requestId, approvedBy);
-            } else {
-                // Manual approval - need to call external finance system with circuit breaker
-                EnablingRequest enablingRequest = EnablingRequest.builder()
-                        .customerId(financeRequest.getCustomerId())
-                        .amount(financeRequest.getAmount())
-                        .requestId(requestId)
-                        .build();
-
-                EnablingResponse enablingResponse = callExternalFinanceService(enablingRequest);
-                log.info("External finance service called for request {}", requestId);
-
-                if (enablingResponse != null && enablingResponse.isApproved()) {
-                    // Update status to approved
-                    financeRequest.setStatus(RequestStatus.APPROVED);
-                    financeRequest.setExternalReferenceId(enablingResponse.getRequestId());
-                    financeRequest.setApprovalNotes("Approved by: " + approvedBy + ". " + (notes != null ? notes : "")
-                            + ". Enabling: " + enablingResponse.getReason());
-                    financeRequestRepository.save(financeRequest);
-
-                    // Publish approval event
-                    publishApprovalEvent(financeRequest, true, enablingResponse.getReason());
-
-                    log.info("Processed approval for finance request {} by {}", requestId, approvedBy);
-                } else {
-                    // Enabling system rejected
-                    financeRequest.setStatus(RequestStatus.REJECTED);
-                    financeRequest.setApprovalNotes("Rejected by Enabling system: "
-                            + (enablingResponse != null ? enablingResponse.getReason() : "Unknown reason"));
-                    financeRequestRepository.save(financeRequest);
-
-                    log.info("External finance service rejected request {}", requestId);
-                }
-            }
-        } catch (Exception e) {
-            log.error("Error calling external finance service for approval", e);
-            financeRequest.setStatus(RequestStatus.ERROR);
-            financeRequest.setApprovalNotes("Error during approval: " + e.getMessage());
-            financeRequestRepository.save(financeRequest);
-        }
     }
 
     @Transactional
     public FinanceApprovalResponse declineRequest(String requestId, String declinedBy, String notes) {
-        FinanceRequest financeRequest = financeRequestRepository.findByRequestId(requestId)
-                .orElseThrow(() -> new IllegalArgumentException("Finance request not found: " + requestId));
+        FinanceRequest request = requirePending(requestId);
 
-        if (financeRequest.getStatus() != RequestStatus.PENDING) {
-            throw new IllegalStateException("Request " + requestId + " is not in PENDING status. Current status: "
-                    + financeRequest.getStatus());
-        }
+        request.setStatus(RequestStatus.REJECTED);
+        request.setApprovalNotes("Manually declined by " + declinedBy + ". "
+                + (notes == null ? "No reason provided" : notes));
+        financeRequestRepository.save(request);
 
-        // Publish decline decision to queue for processing
-        ApprovalDecisionMessage decision = ApprovalDecisionMessage.builder()
-                .requestId(requestId)
-                .decision("DECLINED")
-                .decidedBy(declinedBy)
-                .notes(notes)
-                .timestamp(LocalDateTime.now())
-                .build();
-
-        rabbitTemplate.convertAndSend(financeApprovalExchange, approvalDecisionRoutingKey, decision);
-        log.info("Published decline decision for request {} to queue", requestId);
+        publishDecision(request, false, request.getApprovalNotes());
 
         return FinanceApprovalResponse.builder()
                 .requestId(requestId)
-                .status(RequestStatus.PENDING)
-                .approvedAmount(null)
-                .message("Decline decision queued for processing")
+                .status(RequestStatus.REJECTED)
+                .message(request.getApprovalNotes())
                 .build();
     }
 
+    /** Re-runs anything left PENDING, typically after the external system was down. */
     @Transactional
-    public void processDeclineDecision(String requestId, String declinedBy, String notes) {
-        FinanceRequest financeRequest = financeRequestRepository.findByRequestId(requestId)
-                .orElseThrow(() -> new IllegalArgumentException("Finance request not found: " + requestId));
+    public int reprocessPendingRequests() {
+        List<FinanceRequest> pending = financeRequestRepository.findByStatus(RequestStatus.PENDING);
+        pending.forEach(this::evaluate);
 
-        if (financeRequest.getStatus() != RequestStatus.PENDING) {
-            log.warn("Request {} is not in PENDING status. Current status: {}", requestId, financeRequest.getStatus());
-            return;
+        if (!pending.isEmpty()) {
+            log.info("Reprocessed {} pending finance request(s)", pending.size());
         }
-
-        // Update status to rejected
-        financeRequest.setStatus(RequestStatus.REJECTED);
-        financeRequest.setApprovalNotes(
-                "Manually declined by: " + declinedBy + ". " + (notes != null ? notes : "No reason provided"));
-        financeRequestRepository.save(financeRequest);
-
-        // Publish rejection event
-        publishApprovalEvent(financeRequest, false, "Manually declined");
-
-        log.info("Processed decline for finance request {} by {}", requestId, declinedBy);
+        return pending.size();
     }
 
     public FinanceRequest getFinanceRequest(String requestId) {
         return financeRequestRepository.findByRequestId(requestId)
-                .orElseThrow(() -> new IllegalArgumentException("Finance request not found: " + requestId));
+                .orElseThrow(() -> new ResourceNotFoundException("Finance request", requestId));
     }
 
     public List<FinanceRequest> getRequestsByCustomer(String customerId) {
@@ -247,68 +124,109 @@ public class FinanceIntegrationService {
         return financeRequestRepository.findAll();
     }
 
-    private void publishApprovalEvent(FinanceRequest request, boolean approved, String reason) {
-        FinanceApprovalEvent event = FinanceApprovalEvent.builder()
-                .requestId(request.getRequestId())
-                .customerEmail(request.getCustomerId())
-                .purchaseAmount(request.getAmount())
-                .approvalCode(approved ? "APPROVED" : "REJECTED")
-                .timestamp(LocalDateTime.now())
-                .build();
+    // ---------------------------------------------------------------- saga steps
 
-        rabbitTemplate.convertAndSend(financeApprovalExchange, financeApprovalRoutingKey, event);
-        log.info("Published finance approval event for request: {}, approved: {}", request.getRequestId(), approved);
+    /** Saga step 3, for credit orders over the threshold. */
+    @Transactional
+    public void requestFinanceForOrder(FinanceCommand command) {
+        FinanceRequest request = financeRequestRepository.save(FinanceRequest.builder()
+                .requestId(UUID.randomUUID().toString())
+                .orderId(command.getOrderId())
+                .customerId(command.getCustomerId())
+                .amount(command.getAmount())
+                .status(RequestStatus.PENDING)
+                .approvalNotes("Credit approval for order " + command.getOrderId())
+                .build());
+
+        FinanceRequest evaluated = evaluate(request);
+        boolean approved = evaluated.getStatus() == RequestStatus.APPROVED;
+
+        publish(FinanceEvent.builder()
+                .type(approved ? FinanceEvent.Type.FINANCE_APPROVED : FinanceEvent.Type.FINANCE_REJECTED)
+                .sagaId(command.getSagaId())
+                .orderId(command.getOrderId())
+                .customerId(command.getCustomerId())
+                .requestId(evaluated.getRequestId())
+                .amount(evaluated.getAmount())
+                .reason(approved ? null : evaluated.getApprovalNotes())
+                .occurredAt(LocalDateTime.now())
+                .build());
     }
 
-    /**
-     * Republish all pending requests to the queue for processing by the enabling
-     * simulator
-     */
+    /** Compensation for step 3. Always acknowledges so the saga can settle. */
     @Transactional
-    public int reprocessPendingRequests() {
-        List<FinanceRequest> pendingRequests = financeRequestRepository.findByStatus(RequestStatus.PENDING);
+    public void cancelFinanceForOrder(FinanceCommand command) {
+        Optional<FinanceRequest> found = financeRequestRepository.findByOrderId(command.getOrderId());
+        String requestId = null;
 
-        log.info("Found {} pending request(s) to reprocess", pendingRequests.size());
-
-        for (FinanceRequest request : pendingRequests) {
-            // Republish to pending approval queue
-            PendingApprovalMessage message = PendingApprovalMessage.builder()
-                    .requestId(request.getRequestId())
-                    .customerId(request.getCustomerId())
-                    .amount(request.getAmount())
-                    .purpose(request.getApprovalNotes())
-                    .timestamp(LocalDateTime.now())
-                    .build();
-
-            rabbitTemplate.convertAndSend(financeApprovalExchange, pendingApprovalRoutingKey, message);
-            log.info("Republished pending request {} to queue for simulator processing", request.getRequestId());
+        if (found.isPresent()) {
+            FinanceRequest request = found.get();
+            request.setStatus(RequestStatus.CANCELLED);
+            request.setApprovalNotes("Cancelled by compensation for saga " + command.getSagaId());
+            financeRequestRepository.save(request);
+            requestId = request.getRequestId();
+            log.info("Cancelled finance request {} for order {}", requestId, command.getOrderId());
         }
 
-        return pendingRequests.size();
+        publish(FinanceEvent.builder()
+                .type(FinanceEvent.Type.FINANCE_CANCELLED)
+                .sagaId(command.getSagaId())
+                .orderId(command.getOrderId())
+                .customerId(command.getCustomerId())
+                .requestId(requestId)
+                .amount(command.getAmount())
+                .occurredAt(LocalDateTime.now())
+                .build());
     }
 
-    /**
-     * Calls finance approval automation service with circuit breaker and retry protection
-     */
-    @CircuitBreaker(name = "finance-approval-automation", fallbackMethod = "externalFinanceFallback")
-    @Retry(name = "finance-approval-automation")
-    private EnablingResponse callExternalFinanceService(EnablingRequest request) {
-        log.info("Calling external finance service for request: {}", request.getRequestId());
-        return externalFinanceClient.approveRequest(request);
-    }
+    // ---------------------------------------------------------------- internals
 
     /**
-     * Fallback method when external finance service is unavailable
+     * One decision point for REST and saga traffic alike. A circuit-broken call returns
+     * the fallback, which declines rather than approving on no answer.
      */
-    private EnablingResponse externalFinanceFallback(EnablingRequest request, Exception ex) {
-        log.error("Circuit breaker activated for external finance service. Request: {}, Error: {}",
-                request.getRequestId(), ex.getMessage());
-
-        return EnablingResponse.builder()
+    private FinanceRequest evaluate(FinanceRequest request) {
+        EnablingResponse response = externalFinance.approve(EnablingRequest.builder()
+                .customerId(request.getCustomerId())
+                .amount(request.getAmount())
                 .requestId(request.getRequestId())
-                .approved(false)
-                .reason("External finance service is temporarily unavailable. Request will be queued for processing.")
-                .build();
+                .build());
+
+        if (response.isApproved()) {
+            request.setStatus(RequestStatus.APPROVED);
+            request.setExternalReferenceId(response.getRequestId());
+            request.setApprovalNotes("Approved by Enabling: " + response.getReason());
+        } else {
+            request.setStatus(RequestStatus.REJECTED);
+            request.setApprovalNotes("Declined by Enabling: " + response.getReason());
+        }
+
+        log.info("Finance request {} {}", request.getRequestId(), request.getStatus());
+        return financeRequestRepository.save(request);
     }
 
+    private FinanceRequest requirePending(String requestId) {
+        FinanceRequest request = getFinanceRequest(requestId);
+        if (request.getStatus() != RequestStatus.PENDING) {
+            throw new IllegalStateException("Request " + requestId + " is " + request.getStatus() + ", not PENDING");
+        }
+        return request;
+    }
+
+    private void publishDecision(FinanceRequest request, boolean approved, String reason) {
+        publish(FinanceEvent.builder()
+                .type(approved ? FinanceEvent.Type.FINANCE_APPROVED : FinanceEvent.Type.FINANCE_REJECTED)
+                .orderId(request.getOrderId())
+                .customerId(request.getCustomerId())
+                .requestId(request.getRequestId())
+                .amount(request.getAmount())
+                .reason(reason)
+                .occurredAt(LocalDateTime.now())
+                .build());
+    }
+
+    private void publish(FinanceEvent event) {
+        String key = event.getOrderId() != null ? event.getOrderId() : event.getRequestId();
+        kafka.send(Topics.FINANCE_EVENTS, key, event);
+    }
 }

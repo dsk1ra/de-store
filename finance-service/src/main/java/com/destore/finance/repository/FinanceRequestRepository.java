@@ -13,4 +13,5 @@ public interface FinanceRequestRepository extends JpaRepository<FinanceRequest, 
     Optional<FinanceRequest> findByRequestId(String requestId);
     List<FinanceRequest> findByStatus(RequestStatus status);
     List<FinanceRequest> findByCustomerId(String customerId);
+    Optional<FinanceRequest> findByOrderId(String orderId);
 }
