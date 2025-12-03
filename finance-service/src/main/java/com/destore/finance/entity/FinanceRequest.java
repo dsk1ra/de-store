@@ -24,6 +24,9 @@ public class FinanceRequest {
     @Column(nullable = false, unique = true, length = 100)
     private String requestId;
     
+    @Column(length = 64)
+    private String orderId;
+    
     @Column(nullable = false, length = 50)
     private String customerId;
     
