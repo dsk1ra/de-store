@@ -20,6 +20,10 @@ public interface ReservationRepository extends JpaRepository<Reservation, String
     
     List<Reservation> findByProductCodeAndStatus(String productCode, ReservationStatus status);
     
+    List<Reservation> findByOrderId(String orderId);
+    
+    List<Reservation> findByOrderIdAndStatus(String orderId, ReservationStatus status);
+    
     @Query("SELECT r FROM Reservation r WHERE r.status = :status AND r.expiresAt < :currentTime")
     List<Reservation> findExpiredReservations(@Param("status") ReservationStatus status, 
                                                @Param("currentTime") LocalDateTime currentTime);

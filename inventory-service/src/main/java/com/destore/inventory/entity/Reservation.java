@@ -23,6 +23,9 @@ public class Reservation {
     @Column(nullable = false, length = 50)
     private String productCode;
     
+    @Column(length = 64)
+    private String orderId;
+    
     @Column(nullable = false)
     private Integer quantity;
     
