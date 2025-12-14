@@ -1,0 +1,18 @@
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
+
+# Inventory contributes stock levels to the Product entity owned by pricing.
+type Product @key(fields: "productCode") {
+  productCode: String!
+  quantity: Int!
+  reservedQuantity: Int!
+  availableQuantity: Int!
+  lowStockThreshold: Int!
+  lowStock: Boolean!
+  storeId: String
+}
+
+type Query {
+  inventory(productCode: String!): Product
+  lowStockProducts(storeId: String): [Product!]!
+}
