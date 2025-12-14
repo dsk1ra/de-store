@@ -18,6 +18,15 @@
 
     <dependencies>
         <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-graphql</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.apollographql.federation</groupId>
+            <artifactId>federation-graphql-java-support</artifactId>
+            <version>${federation.version}</version>
+        </dependency>
+        <dependency>
             <groupId>com.destore</groupId>
             <artifactId>common</artifactId>
         </dependency>
