@@ -1,0 +1,17 @@
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
+
+"""Client services own the Customer entity and its loyalty standing."""
+type Customer @key(fields: "customerId") {
+  customerId: String!
+  name: String!
+  email: String
+  tier: String!
+  points: Int!
+  totalSpend: Float!
+}
+
+type Query {
+  customer(customerId: String!): Customer
+  customers: [Customer!]!
+}
