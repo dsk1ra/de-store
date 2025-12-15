@@ -1,0 +1,24 @@
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
+
+# Finance hangs the credit request off the Order entity.
+type Order @key(fields: "orderId") {
+  orderId: String!
+  financeRequest: FinanceRequest
+}
+
+type FinanceRequest {
+  requestId: String!
+  orderId: String
+  customerId: String!
+  amount: Float!
+  status: String!
+  approvalNotes: String
+  externalReferenceId: String
+  createdAt: String!
+}
+
+type Query {
+  financeRequest(requestId: String!): FinanceRequest
+  financeRequests(status: String): [FinanceRequest!]!
+}
