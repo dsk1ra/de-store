@@ -1,0 +1,239 @@
+schema
+  @link(url: "https://specs.apollo.dev/link/v1.0")
+  @link(url: "https://specs.apollo.dev/join/v0.3", for: EXECUTION)
+{
+  query: Query
+  mutation: Mutation
+}
+
+directive @join__enumValue(graph: join__Graph!) repeatable on ENUM_VALUE
+
+directive @join__field(graph: join__Graph, requires: join__FieldSet, provides: join__FieldSet, type: String, external: Boolean, override: String, usedOverridden: Boolean) repeatable on FIELD_DEFINITION | INPUT_FIELD_DEFINITION
+
+directive @join__graph(name: String!, url: String!) on ENUM_VALUE
+
+directive @join__implements(graph: join__Graph!, interface: String!) repeatable on OBJECT | INTERFACE
+
+directive @join__type(graph: join__Graph!, key: join__FieldSet, extension: Boolean! = false, resolvable: Boolean! = true, isInterfaceObject: Boolean! = false) repeatable on OBJECT | INTERFACE | UNION | ENUM | INPUT_OBJECT | SCALAR
+
+directive @join__unionMember(graph: join__Graph!, member: String!) repeatable on UNION
+
+directive @link(url: String, as: String, for: link__Purpose, import: [link__Import]) repeatable on SCHEMA
+
+"""Client services own the Customer entity and its loyalty standing."""
+type Customer
+  @join__type(graph: CLIENT, key: "customerId")
+  @join__type(graph: ORDER, key: "customerId")
+{
+  customerId: String!
+  name: String! @join__field(graph: CLIENT)
+  email: String @join__field(graph: CLIENT)
+  tier: String! @join__field(graph: CLIENT)
+  points: Int! @join__field(graph: CLIENT)
+  totalSpend: Float! @join__field(graph: CLIENT)
+  orders: [Order!]! @join__field(graph: ORDER)
+}
+
+type FinanceRequest
+  @join__type(graph: FINANCE)
+{
+  requestId: String!
+  orderId: String
+  customerId: String!
+  amount: Float!
+  status: String!
+  approvalNotes: String
+  externalReferenceId: String
+  createdAt: String!
+}
+
+scalar join__FieldSet
+
+enum join__Graph {
+  ANALYTICS @join__graph(name: "analytics", url: "http://analytics-service:8089/graphql")
+  CLIENT @join__graph(name: "client", url: "http://client-service:8088/graphql")
+  FINANCE @join__graph(name: "finance", url: "http://finance-service:8084/graphql")
+  FULFILMENT @join__graph(name: "fulfilment", url: "http://fulfilment-service:8087/graphql")
+  INVENTORY @join__graph(name: "inventory", url: "http://inventory-service:8083/graphql")
+  ORDER @join__graph(name: "order", url: "http://order-service:8086/graphql")
+  PRICING @join__graph(name: "pricing", url: "http://pricing-service:8082/graphql")
+}
+
+scalar link__Import
+
+enum link__Purpose {
+  """
+  `SECURITY` features provide metadata necessary to securely resolve fields.
+  """
+  SECURITY
+
+  """
+  `EXECUTION` features provide metadata necessary for operation execution.
+  """
+  EXECUTION
+}
+
+type Mutation
+  @join__type(graph: ORDER)
+{
+  placeOrder(input: PlaceOrderInput!): OrderAcknowledgement!
+}
+
+"""
+Order owns the Order entity. Every field here is served from the read model, so a
+query never touches the write side or the saga tables.
+"""
+type Order
+  @join__type(graph: FINANCE, key: "orderId")
+  @join__type(graph: FULFILMENT, key: "orderId")
+  @join__type(graph: ORDER, key: "orderId")
+{
+  orderId: String!
+  financeRequest: FinanceRequest @join__field(graph: FINANCE)
+  shipment: Shipment @join__field(graph: FULFILMENT)
+  customerId: String! @join__field(graph: ORDER)
+  customerName: String @join__field(graph: ORDER)
+  customerTier: String @join__field(graph: ORDER)
+  storeId: String! @join__field(graph: ORDER)
+  status: String! @join__field(graph: ORDER)
+  subtotal: Float @join__field(graph: ORDER)
+  discount: Float @join__field(graph: ORDER)
+  deliveryCharge: Float @join__field(graph: ORDER)
+  total: Float @join__field(graph: ORDER)
+  appliedPromotions: String @join__field(graph: ORDER)
+  financeStatus: String @join__field(graph: ORDER)
+  shipmentStatus: String @join__field(graph: ORDER)
+  trackingReference: String @join__field(graph: ORDER)
+  pointsAwarded: Int @join__field(graph: ORDER)
+  cancellationReason: String @join__field(graph: ORDER)
+  placedAt: String! @join__field(graph: ORDER)
+  items: [OrderLine!]! @join__field(graph: ORDER)
+}
+
+"""What the command side returns: the saga has started, not finished."""
+type OrderAcknowledgement
+  @join__type(graph: ORDER)
+{
+  orderId: String!
+  sagaId: String!
+  status: String!
+  message: String
+}
+
+type OrderLine
+  @join__type(graph: ORDER)
+{
+  productCode: String!
+  productName: String
+  quantity: Int!
+  unitPrice: Float
+}
+
+input OrderLineInput
+  @join__type(graph: ORDER)
+{
+  productCode: String!
+  quantity: Int!
+}
+
+input PlaceOrderInput
+  @join__type(graph: ORDER)
+{
+  customerId: String!
+  storeId: String!
+  paymentMethod: String
+  deliveryAddress: String
+  items: [OrderLineInput!]!
+}
+
+"""Pricing owns the Product entity: identity, name and price."""
+type Product
+  @join__type(graph: ANALYTICS, key: "productCode")
+  @join__type(graph: INVENTORY, key: "productCode")
+  @join__type(graph: PRICING, key: "productCode")
+{
+  productCode: String!
+  unitsSold: Int! @join__field(graph: ANALYTICS)
+  revenue: Float! @join__field(graph: ANALYTICS)
+  quantity: Int! @join__field(graph: INVENTORY)
+  reservedQuantity: Int! @join__field(graph: INVENTORY)
+  availableQuantity: Int! @join__field(graph: INVENTORY)
+  lowStockThreshold: Int! @join__field(graph: INVENTORY)
+  lowStock: Boolean! @join__field(graph: INVENTORY)
+  storeId: String @join__field(graph: INVENTORY)
+  productName: String! @join__field(graph: PRICING)
+  basePrice: Float! @join__field(graph: PRICING)
+  promotions: [Promotion!]! @join__field(graph: PRICING)
+}
+
+type ProductSales
+  @join__type(graph: ANALYTICS)
+{
+  productCode: String!
+  productName: String
+  unitsSold: Int!
+  revenue: Float!
+}
+
+type Promotion
+  @join__type(graph: PRICING)
+{
+  promotionCode: String!
+  promotionName: String
+  promotionType: String!
+  startDate: String
+  endDate: String
+}
+
+type Query
+  @join__type(graph: ANALYTICS)
+  @join__type(graph: CLIENT)
+  @join__type(graph: FINANCE)
+  @join__type(graph: FULFILMENT)
+  @join__type(graph: INVENTORY)
+  @join__type(graph: ORDER)
+  @join__type(graph: PRICING)
+{
+  topSellers(limit: Int): [ProductSales!]! @join__field(graph: ANALYTICS)
+  storePerformance(storeId: String): [StoreSales!]! @join__field(graph: ANALYTICS)
+  customer(customerId: String!): Customer @join__field(graph: CLIENT)
+  customers: [Customer!]! @join__field(graph: CLIENT)
+  financeRequest(requestId: String!): FinanceRequest @join__field(graph: FINANCE)
+  financeRequests(status: String): [FinanceRequest!]! @join__field(graph: FINANCE)
+  shipment(shipmentId: String!): Shipment @join__field(graph: FULFILMENT)
+  shipments: [Shipment!]! @join__field(graph: FULFILMENT)
+  shipmentForOrder(orderId: String!): Shipment @join__field(graph: FULFILMENT)
+  inventory(productCode: String!): Product @join__field(graph: INVENTORY)
+  lowStockProducts(storeId: String): [Product!]! @join__field(graph: INVENTORY)
+  order(orderId: String!): Order @join__field(graph: ORDER)
+  orders(customerId: String, status: String): [Order!]! @join__field(graph: ORDER)
+  product(productCode: String!): Product @join__field(graph: PRICING)
+  products: [Product!]! @join__field(graph: PRICING)
+  activePromotions: [Promotion!]! @join__field(graph: PRICING)
+}
+
+type Shipment
+  @join__type(graph: FULFILMENT, key: "shipmentId")
+{
+  shipmentId: String!
+  orderId: String!
+  status: String!
+  carrier: String
+  trackingReference: String
+  itemCount: Int!
+  deliveryAddress: String
+  createdAt: String!
+  dispatchedAt: String
+  deliveredAt: String
+}
+
+type StoreSales
+  @join__type(graph: ANALYTICS)
+{
+  storeId: String!
+  salesDate: String!
+  orderCount: Int!
+  cancelledCount: Int!
+  deliveredCount: Int!
+  revenue: Float!
+}
