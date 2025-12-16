@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DE-Store - Federated Graph</title>
+    <link rel="stylesheet" href="../assets/css/styles.css">
+</head>
+
+<body>
+    <div class="header">
+        <div class="header-left">
+            <button class="back-btn" onclick="goToDashboard()">← Dashboard</button>
+            <h1>Federated Graph</h1>
+        </div>
+        <div class="user-info">
+            <span class="user-name" id="userName">Loading...</span>
+            <button class="logout-btn" onclick="handleLogout()">Logout</button>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="page-section">
+            <h2>Query the Graph</h2>
+            <p class="section-description">
+                One request to the router, answered by up to seven subgraphs. Pricing owns Product,
+                inventory adds its stock, analytics adds its sales; client owns Customer, order adds
+                their orders; fulfilment and finance hang off Order.
+            </p>
+
+            <div class="form-grid">
+                <div class="form-group full-width">
+                    <label for="query">Query</label>
+                    <textarea id="query" rows="16" class="mono"></textarea>
+                </div>
+
+                <div class="form-actions full-width">
+                    <button class="btn btn-primary" onclick="runQuery(event)">Run</button>
+                    <button class="btn btn-secondary" onclick="loadSample('product')">Product across 3 services</button>
+                    <button class="btn btn-secondary" onclick="loadSample('customer')">Customer and orders</button>
+                    <button class="btn btn-secondary" onclick="loadSample('order')">Order, shipment and finance</button>
+                </div>
+            </div>
+
+            <div id="result" class="response-area" style="display:none;"></div>
+        </div>
+    </div>
+
+    <script src="../assets/js/utils.js"></script>
+    <script>
+        checkAuth();
+        initializePageHeader();
+
+        const samples = {
+            product: `{
+  products {
+    productCode
+    productName
+    basePrice
+    quantity
+    availableQuantity
+    lowStock
+    unitsSold
+    revenue
+    promotions { promotionCode promotionType }
+  }
+}`,
+            customer: `{
+  customers {
+    customerId
+    name
+    tier
+    points
+    totalSpend
+    orders {
+      orderId
+      status
+      total
+      placedAt
+    }
+  }
+}`,
+            order: `{
+  orders {
+    orderId
+    status
+    total
+    customerName
+    customerTier
+    items { productCode productName quantity unitPrice }
+    shipment { status carrier trackingReference }
+    financeRequest { status amount approvalNotes }
+  }
+}`
+        };
+
+        function loadSample(name) {
+            document.getElementById('query').value = samples[name];
+        }
+
+        loadSample('product');
+
+        async function runQuery(event) {
+            event.preventDefault();
+            const btn = event.target;
+            showLoading(btn);
+
+            try {
+                const response = await fetch(`${BASE_URL}/graphql`, {
+                    method: 'POST',
+                    headers: getHeaders(),
+                    body: JSON.stringify({ query: document.getElementById('query').value })
+                });
+
+                const data = await response.json();
+                showResponse('result', data, Boolean(data.errors));
+            } catch (error) {
+                handleApiError(error, 'querying the graph');
+            } finally {
+                hideLoading(btn);
+            }
+        }
+    </script>
+</body>
+
+</html>
