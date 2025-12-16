@@ -1,0 +1,32 @@
+# Apollo Router: one endpoint in front of seven subgraphs.
+supergraph:
+  listen: 0.0.0.0:4000
+  path: /graphql
+
+# development setting: without this the router reports "Subgraph errors redacted"
+include_subgraph_errors:
+  all: true
+
+health_check:
+  listen: 0.0.0.0:8088
+  path: /health
+
+# The console is served from the web/ pages on a different origin
+cors:
+  origins:
+    - http://localhost
+    - http://localhost:8080
+  allow_headers:
+    - content-type
+    - authorization
+
+headers:
+  all:
+    request:
+      # subgraphs enforce nothing themselves; the gateway authenticates first
+      - propagate:
+          named: authorization
+
+telemetry:
+  apollo:
+    field_level_instrumentation_sampler: always_off

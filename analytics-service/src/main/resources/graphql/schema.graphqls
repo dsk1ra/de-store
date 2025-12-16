@@ -1,0 +1,30 @@
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
+
+# Analytics contributes sales figures to the Product entity.
+type Product @key(fields: "productCode") {
+  productCode: String!
+  unitsSold: Int!
+  revenue: Float!
+}
+
+type ProductSales {
+  productCode: String!
+  productName: String
+  unitsSold: Int!
+  revenue: Float!
+}
+
+type StoreSales {
+  storeId: String!
+  salesDate: String!
+  orderCount: Int!
+  cancelledCount: Int!
+  deliveredCount: Int!
+  revenue: Float!
+}
+
+type Query {
+  topSellers(limit: Int): [ProductSales!]!
+  storePerformance(storeId: String): [StoreSales!]!
+}
