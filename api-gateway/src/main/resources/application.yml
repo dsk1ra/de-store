@@ -32,3 +32,29 @@ logging:
   level:
     com.destore: DEBUG
     org.springframework.cloud.gateway: DEBUG
+
+# Downstream services; overridden per environment by compose
+services:
+  auth: ${AUTH_SERVICE_URL:http://localhost:8081}
+  pricing: ${PRICING_SERVICE_URL:http://localhost:8082}
+  inventory: ${INVENTORY_SERVICE_URL:http://localhost:8083}
+  finance: ${FINANCE_SERVICE_URL:http://localhost:8084}
+  notification: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}
+  order: ${ORDER_SERVICE_URL:http://localhost:8086}
+  fulfilment: ${FULFILMENT_SERVICE_URL:http://localhost:8087}
+  client: ${CLIENT_SERVICE_URL:http://localhost:8088}
+  analytics: ${ANALYTICS_SERVICE_URL:http://localhost:8089}
+  enabling: ${ENABLING_SERVICE_URL:http://localhost:9000}
+  graph: ${GRAPH_URL:http://localhost:4000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,circuitbreakers
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${MANAGEMENT_ZIPKIN_TRACING_ENDPOINT:http://localhost:9411/api/v2/spans}
