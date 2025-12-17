@@ -1,0 +1,70 @@
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
+
+"""
+Order owns the Order entity. Every field here is served from the read model, so a
+query never touches the write side or the saga tables.
+"""
+type Order @key(fields: "orderId") {
+  orderId: String!
+  customerId: String!
+  customerName: String
+  customerTier: String
+  storeId: String!
+  status: String!
+  subtotal: Float
+  discount: Float
+  deliveryCharge: Float
+  total: Float
+  appliedPromotions: String
+  financeStatus: String
+  shipmentStatus: String
+  trackingReference: String
+  pointsAwarded: Int
+  cancellationReason: String
+  placedAt: String!
+  items: [OrderLine!]!
+}
+
+type OrderLine {
+  productCode: String!
+  productName: String
+  quantity: Int!
+  unitPrice: Float
+}
+
+# Orders are contributed to the Customer entity owned by client-service.
+type Customer @key(fields: "customerId") {
+  customerId: String!
+  orders: [Order!]!
+}
+
+input PlaceOrderInput {
+  customerId: String!
+  storeId: String!
+  paymentMethod: String
+  deliveryAddress: String
+  items: [OrderLineInput!]!
+}
+
+input OrderLineInput {
+  productCode: String!
+  quantity: Int!
+}
+
+"""What the command side returns: the saga has started, not finished."""
+type OrderAcknowledgement {
+  orderId: String!
+  sagaId: String!
+  status: String!
+  message: String
+}
+
+type Query {
+  order(orderId: String!): Order
+  orders(customerId: String, status: String): [Order!]!
+}
+
+type Mutation {
+  placeOrder(input: PlaceOrderInput!): OrderAcknowledgement!
+}

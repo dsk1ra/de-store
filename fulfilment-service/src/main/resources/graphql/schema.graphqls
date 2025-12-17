@@ -1,0 +1,27 @@
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
+
+# Fulfilment hangs the shipment off the Order entity owned by order-service.
+type Order @key(fields: "orderId") {
+  orderId: String!
+  shipment: Shipment
+}
+
+type Shipment @key(fields: "shipmentId") {
+  shipmentId: String!
+  orderId: String!
+  status: String!
+  carrier: String
+  trackingReference: String
+  itemCount: Int!
+  deliveryAddress: String
+  createdAt: String!
+  dispatchedAt: String
+  deliveredAt: String
+}
+
+type Query {
+  shipment(shipmentId: String!): Shipment
+  shipments: [Shipment!]!
+  shipmentForOrder(orderId: String!): Shipment
+}

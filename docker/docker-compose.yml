@@ -94,6 +94,66 @@ services:
       timeout: 5s
       retries: 5
 
+  postgres-order:
+    <<: *postgres
+    container_name: destore-postgres-order
+    environment:
+      <<: *postgres-env
+      POSTGRES_DB: order_db
+    ports: ["5438:5432"]
+    volumes: ["postgres-order-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U destore -d order_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-fulfilment:
+    <<: *postgres
+    container_name: destore-postgres-fulfilment
+    environment:
+      <<: *postgres-env
+      POSTGRES_DB: fulfilment_db
+    ports: ["5439:5432"]
+    volumes: ["postgres-fulfilment-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U destore -d fulfilment_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-client:
+    <<: *postgres
+    container_name: destore-postgres-client
+    environment:
+      <<: *postgres-env
+      POSTGRES_DB: client_db
+    ports: ["5440:5432"]
+    volumes: ["postgres-client-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U destore -d client_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-analytics:
+    <<: *postgres
+    container_name: destore-postgres-analytics
+    environment:
+      <<: *postgres-env
+      POSTGRES_DB: analytics_db
+    ports: ["5441:5432"]
+    volumes: ["postgres-analytics-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U destore -d analytics_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------------- infrastructure
+
+  # KRaft mode: no ZooKeeper. Retention is what makes the event log an audit trail
+  # and lets a projection be rebuilt by resetting a consumer group's offsets.
   kafka:
     image: apache/kafka:3.9.0
     container_name: destore-kafka
@@ -230,6 +290,71 @@ services:
     networks: [destore-network]
     restart: unless-stopped
 
+  order-service:
+    build:
+      context: ../order-service
+      dockerfile: Dockerfile
+    container_name: destore-order-service
+    ports: ["8086:8086"]
+    environment:
+      <<: *service-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-order:5432/order_db
+    depends_on:
+      postgres-order: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      eureka-server: {condition: service_healthy}
+    networks: [destore-network]
+    restart: unless-stopped
+
+  fulfilment-service:
+    build:
+      context: ../fulfilment-service
+      dockerfile: Dockerfile
+    container_name: destore-fulfilment-service
+    ports: ["8087:8087"]
+    environment:
+      <<: *service-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-fulfilment:5432/fulfilment_db
+    depends_on:
+      postgres-fulfilment: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      eureka-server: {condition: service_healthy}
+    networks: [destore-network]
+    restart: unless-stopped
+
+  client-service:
+    build:
+      context: ../client-service
+      dockerfile: Dockerfile
+    container_name: destore-client-service
+    ports: ["8088:8088"]
+    environment:
+      <<: *service-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-client:5432/client_db
+    depends_on:
+      postgres-client: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      eureka-server: {condition: service_healthy}
+    networks: [destore-network]
+    restart: unless-stopped
+
+  analytics-service:
+    build:
+      context: ../analytics-service
+      dockerfile: Dockerfile
+    container_name: destore-analytics-service
+    ports: ["8089:8089"]
+    environment:
+      <<: *service-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-analytics:5432/analytics_db
+    depends_on:
+      postgres-analytics: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      eureka-server: {condition: service_healthy}
+    networks: [destore-network]
+    restart: unless-stopped
+
+  # External system simulator: deliberately not on our event bus
   finance-approval-automation:
     build:
       context: ../finance-approval-automation
@@ -272,12 +397,36 @@ services:
     networks: [destore-network]
     restart: unless-stopped
 
+  # Composes the per-service subgraph schemas into one graph. The supergraph is
+  # built by scripts/compose-supergraph.sh and checked in.
+  apollo-router:
+    image: ghcr.io/apollographql/router:v1.59.1
+    container_name: destore-apollo-router
+    ports: ["4000:4000"]
+    volumes:
+      - ../graph/supergraph.graphql:/dist/schema/supergraph.graphql:ro
+      - ../graph/router.yaml:/dist/config/router.yaml:ro
+    command: ["--config", "/dist/config/router.yaml", "--supergraph", "/dist/schema/supergraph.graphql"]
+    depends_on:
+      - pricing-service
+      - inventory-service
+      - order-service
+      - client-service
+      - analytics-service
+      - fulfilment-service
+    networks: [destore-network]
+    restart: unless-stopped
+
 volumes:
   postgres-auth-data:
   postgres-pricing-data:
   postgres-inventory-data:
   postgres-finance-data:
   postgres-notification-data:
+  postgres-order-data:
+  postgres-fulfilment-data:
+  postgres-client-data:
+  postgres-analytics-data:
   kafka-data:
 
 networks:

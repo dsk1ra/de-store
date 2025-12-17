@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DE-Store - Orders</title>
+    <link rel="stylesheet" href="../assets/css/styles.css">
+</head>
+
+<body>
+    <div class="header">
+        <div class="header-left">
+            <button class="back-btn" onclick="goToDashboard()">← Dashboard</button>
+            <h1>Orders</h1>
+        </div>
+        <div class="user-info">
+            <span class="user-name" id="userName">Loading...</span>
+            <button class="logout-btn" onclick="handleLogout()">Logout</button>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="page-section">
+            <h2>Place an Order</h2>
+            <p class="section-description">
+                The order is accepted immediately and a saga takes it from there: price, stock,
+                finance (credit only), confirmation, loyalty points, shipment.
+            </p>
+
+            <form class="form-grid" onsubmit="placeOrder(event)">
+                <div class="form-group">
+                    <label for="customerId">Customer ID</label>
+                    <input type="text" id="customerId" placeholder="e.g. CUST-001" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="storeId">Store ID</label>
+                    <input type="text" id="storeId" placeholder="e.g. EDI-01" value="EDI-01" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="paymentMethod">Payment Method</label>
+                    <select id="paymentMethod">
+                        <option value="CARD">Card</option>
+                        <option value="CREDIT">Credit (needs finance approval over £1000)</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="deliveryAddress">Delivery Address</label>
+                    <input type="text" id="deliveryAddress" placeholder="Leave empty to watch it compensate">
+                </div>
+
+                <div class="form-group full-width">
+                    <label>Items</label>
+                    <div id="itemRows"></div>
+                    <button type="button" class="btn btn-secondary" onclick="addItemRow()">+ Add item</button>
+                </div>
+
+                <div class="form-actions full-width">
+                    <button type="submit" class="btn btn-primary">Place Order</button>
+                </div>
+            </form>
+
+            <div id="placeResponse" class="response-area" style="display:none;"></div>
+        </div>
+
+        <div class="page-section">
+            <h2>Orders</h2>
+            <p class="section-description">Served from the read model, not the write side.</p>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="filterCustomer">Filter by Customer</label>
+                    <input type="text" id="filterCustomer" placeholder="Customer ID (optional)">
+                </div>
+                <div class="form-group">
+                    <label for="filterStatus">Filter by Status</label>
+                    <select id="filterStatus">
+                        <option value="">All</option>
+                        <option value="PENDING">Pending</option>
+                        <option value="CONFIRMED">Confirmed</option>
+                        <option value="CANCELLED">Cancelled</option>
+                    </select>
+                </div>
+                <div class="form-actions full-width">
+                    <button class="btn btn-primary" onclick="loadOrders(event)">Refresh</button>
+                </div>
+            </div>
+
+            <div id="ordersTable"></div>
+        </div>
+
+        <div class="page-section">
+            <h2>Saga Timeline</h2>
+            <p class="section-description">Every step the orchestrator ran for one order, including compensations.</p>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="sagaOrderId">Order ID</label>
+                    <input type="text" id="sagaOrderId" placeholder="Order ID">
+                </div>
+                <div class="form-actions full-width">
+                    <button class="btn btn-primary" onclick="loadSaga(event)">Show Timeline</button>
+                </div>
+            </div>
+
+            <div id="sagaTimeline"></div>
+        </div>
+    </div>
+
+    <script src="../assets/js/utils.js"></script>
+    <script>
+        checkAuth();
+        initializePageHeader();
+
+        function addItemRow(productCode = '', quantity = 1) {
+            const row = document.createElement('div');
+            row.className = 'item-row';
+            row.innerHTML = `
+                <input type="text" class="item-code" placeholder="Product code" value="${productCode}" required>
+                <input type="number" class="item-qty" placeholder="Qty" min="1" value="${quantity}" required>
+                <button type="button" class="btn btn-danger" onclick="this.parentElement.remove()">Remove</button>`;
+            document.getElementById('itemRows').appendChild(row);
+        }
+
+        addItemRow();
+
+        async function placeOrder(event) {
+            event.preventDefault();
+            const btn = event.target.querySelector('button[type="submit"]');
+            showLoading(btn);
+
+            const items = [...document.querySelectorAll('.item-row')].map(row => ({
+                productCode: row.querySelector('.item-code').value,
+                quantity: parseInt(row.querySelector('.item-qty').value, 10)
+            }));
+
+            try {
+                const response = await fetch(`${BASE_URL}/api/orders`, {
+                    method: 'POST',
+                    headers: getHeaders(),
+                    body: JSON.stringify({
+                        customerId: document.getElementById('customerId').value,
+                        storeId: document.getElementById('storeId').value,
+                        paymentMethod: document.getElementById('paymentMethod').value,
+                        deliveryAddress: document.getElementById('deliveryAddress').value,
+                        items
+                    })
+                });
+
+                const data = await response.json();
+                showResponse('placeResponse', data, !response.ok);
+
+                if (response.ok) {
+                    const orderId = data.data.orderId;
+                    document.getElementById('sagaOrderId').value = orderId;
+                    showSuccess('Order accepted, saga running');
+                    // the saga needs a moment before the read model catches up
+                    setTimeout(() => { loadOrders(); loadSaga(); }, 2500);
+                }
+            } catch (error) {
+                handleApiError(error, 'placing order');
+            } finally {
+                hideLoading(btn);
+            }
+        }
+
+        async function loadOrders(event) {
+            if (event) event.preventDefault();
+            const customerId = document.getElementById('filterCustomer').value;
+            const status = document.getElementById('filterStatus').value;
+
+            const params = new URLSearchParams();
+            if (customerId) params.append('customerId', customerId);
+            if (status) params.append('status', status);
+
+            try {
+                const response = await fetch(`${BASE_URL}/api/orders?${params}`, { headers: getHeaders() });
+                const data = await response.json();
+                renderOrders(data.data || []);
+            } catch (error) {
+                handleApiError(error, 'loading orders');
+            }
+        }
+
+        function renderOrders(orders) {
+            const target = document.getElementById('ordersTable');
+            if (!orders.length) {
+                target.innerHTML = '<p class="empty-state">No orders yet.</p>';
+                return;
+            }
+
+            target.innerHTML = `
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Order</th><th>Customer</th><th>Status</th><th>Total</th>
+                            <th>Finance</th><th>Shipment</th><th>Points</th><th>Placed</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${orders.map(order => `
+                            <tr onclick="inspect('${order.orderId}')">
+                                <td class="mono">${order.orderId.substring(0, 8)}</td>
+                                <td>${order.customerName || order.customerId}</td>
+                                <td><span class="status status-${(order.status || '').toLowerCase()}">${order.status}</span></td>
+                                <td>£${(order.total ?? 0).toFixed(2)}</td>
+                                <td>${order.financeStatus || '—'}</td>
+                                <td>${order.shipmentStatus || '—'}</td>
+                                <td>${order.pointsAwarded ?? '—'}</td>
+                                <td>${formatDate(order.placedAt)}</td>
+                            </tr>`).join('')}
+                    </tbody>
+                </table>`;
+        }
+
+        function inspect(orderId) {
+            document.getElementById('sagaOrderId').value = orderId;
+            loadSaga();
+        }
+
+        async function loadSaga(event) {
+            if (event) event.preventDefault();
+            const orderId = document.getElementById('sagaOrderId').value;
+            if (!orderId) return;
+
+            try {
+                const response = await fetch(`${BASE_URL}/api/orders/${orderId}/saga`, { headers: getHeaders() });
+                const data = await response.json();
+
+                if (!response.ok) {
+                    document.getElementById('sagaTimeline').innerHTML =
+                        '<p class="empty-state">No saga found for that order.</p>';
+                    return;
+                }
+
+                const { saga, steps } = data.data;
+                document.getElementById('sagaTimeline').innerHTML = `
+                    <p><strong>${saga.status}</strong>${saga.failureReason ? ' — ' + saga.failureReason : ''}</p>
+                    <table class="data-table">
+                        <thead><tr><th>Step</th><th>Status</th><th>Detail</th><th>At</th></tr></thead>
+                        <tbody>
+                            ${steps.map(step => `
+                                <tr>
+                                    <td>${step.step}</td>
+                                    <td><span class="status status-${step.status.toLowerCase()}">${step.status}</span></td>
+                                    <td class="mono">${step.detail || ''}</td>
+                                    <td>${formatDate(step.recordedAt)}</td>
+                                </tr>`).join('')}
+                        </tbody>
+                    </table>`;
+            } catch (error) {
+                handleApiError(error, 'loading saga');
+            }
+        }
+
+        loadOrders();
+    </script>
+</body>
+
+</html>

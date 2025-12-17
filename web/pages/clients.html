@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DE-Store - Client Services</title>
+    <link rel="stylesheet" href="../assets/css/styles.css">
+</head>
+
+<body>
+    <div class="header">
+        <div class="header-left">
+            <button class="back-btn" onclick="goToDashboard()">← Dashboard</button>
+            <h1>Client Services</h1>
+        </div>
+        <div class="user-info">
+            <span class="user-name" id="userName">Loading...</span>
+            <button class="logout-btn" onclick="handleLogout()">Logout</button>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="page-section">
+            <h2>Register a Customer</h2>
+            <p class="section-description">
+                Tiers are earned on lifetime spend: Bronze, Silver at £500, Gold at £2,000, Platinum at £5,000.
+                Gold and above ship free.
+            </p>
+
+            <form class="form-grid" onsubmit="createCustomer(event)">
+                <div class="form-group">
+                    <label for="customerId">Customer ID</label>
+                    <input type="text" id="customerId" placeholder="e.g. CUST-001" required>
+                </div>
+                <div class="form-group">
+                    <label for="name">Name</label>
+                    <input type="text" id="name" placeholder="Full name" required>
+                </div>
+                <div class="form-group">
+                    <label for="email">Email</label>
+                    <input type="email" id="email" placeholder="name@example.com">
+                </div>
+                <div class="form-actions full-width">
+                    <button type="submit" class="btn btn-primary">Register</button>
+                </div>
+            </form>
+
+            <div id="createResponse" class="response-area" style="display:none;"></div>
+        </div>
+
+        <div class="page-section">
+            <h2>Customers</h2>
+            <div class="form-actions">
+                <button class="btn btn-primary" onclick="loadCustomers(event)">Refresh</button>
+            </div>
+            <div id="customersTable"></div>
+        </div>
+
+        <div class="page-section">
+            <h2>Loyalty History</h2>
+            <p class="section-description">Points awarded by completed orders, and reversals from compensated ones.</p>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="historyCustomer">Customer ID</label>
+                    <input type="text" id="historyCustomer" placeholder="Customer ID">
+                </div>
+                <div class="form-actions full-width">
+                    <button class="btn btn-primary" onclick="loadHistory(event)">Show History</button>
+                </div>
+            </div>
+
+            <div id="historyTable"></div>
+        </div>
+    </div>
+
+    <script src="../assets/js/utils.js"></script>
+    <script>
+        checkAuth();
+        initializePageHeader();
+
+        async function createCustomer(event) {
+            event.preventDefault();
+            const btn = event.target.querySelector('button[type="submit"]');
+            showLoading(btn);
+
+            try {
+                const response = await fetch(`${BASE_URL}/api/clients`, {
+                    method: 'POST',
+                    headers: getHeaders(),
+                    body: JSON.stringify({
+                        customerId: document.getElementById('customerId').value,
+                        name: document.getElementById('name').value,
+                        email: document.getElementById('email').value
+                    })
+                });
+
+                const data = await response.json();
+                showResponse('createResponse', data, !response.ok);
+                if (response.ok) {
+                    showSuccess('Customer registered');
+                    loadCustomers();
+                }
+            } catch (error) {
+                handleApiError(error, 'registering customer');
+            } finally {
+                hideLoading(btn);
+            }
+        }
+
+        async function loadCustomers(event) {
+            if (event) event.preventDefault();
+            try {
+                const response = await fetch(`${BASE_URL}/api/clients`, { headers: getHeaders() });
+                const data = await response.json();
+                const customers = data.data || [];
+                const target = document.getElementById('customersTable');
+
+                if (!customers.length) {
+                    target.innerHTML = '<p class="empty-state">No customers yet.</p>';
+                    return;
+                }
+
+                target.innerHTML = `
+                    <table class="data-table">
+                        <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Tier</th><th>Points</th><th>Lifetime Spend</th></tr></thead>
+                        <tbody>
+                            ${customers.map(c => `
+                                <tr onclick="showFor('${c.customerId}')">
+                                    <td class="mono">${c.customerId}</td>
+                                    <td>${c.name}</td>
+                                    <td>${c.email || '—'}</td>
+                                    <td><span class="status status-${c.tier.toLowerCase()}">${c.tier}</span></td>
+                                    <td>${c.points}</td>
+                                    <td>£${Number(c.totalSpend).toFixed(2)}</td>
+                                </tr>`).join('')}
+                        </tbody>
+                    </table>`;
+            } catch (error) {
+                handleApiError(error, 'loading customers');
+            }
+        }
+
+        function showFor(customerId) {
+            document.getElementById('historyCustomer').value = customerId;
+            loadHistory();
+        }
+
+        async function loadHistory(event) {
+            if (event) event.preventDefault();
+            const customerId = document.getElementById('historyCustomer').value;
+            if (!customerId) return;
+
+            try {
+                const response = await fetch(`${BASE_URL}/api/clients/${customerId}/transactions`, { headers: getHeaders() });
+                const data = await response.json();
+                const rows = data.data || [];
+                const target = document.getElementById('historyTable');
+
+                if (!rows.length) {
+                    target.innerHTML = '<p class="empty-state">No loyalty activity for that customer.</p>';
+                    return;
+                }
+
+                target.innerHTML = `
+                    <table class="data-table">
+                        <thead><tr><th>Type</th><th>Points</th><th>Order Amount</th><th>Order</th><th>Reversed</th><th>When</th></tr></thead>
+                        <tbody>
+                            ${rows.map(t => `
+                                <tr>
+                                    <td>${t.type}</td>
+                                    <td>${t.points}</td>
+                                    <td>£${Number(t.orderAmount ?? 0).toFixed(2)}</td>
+                                    <td class="mono">${(t.orderId || '—').substring(0, 8)}</td>
+                                    <td>${t.reversed ? 'yes' : 'no'}</td>
+                                    <td>${formatDate(t.recordedAt)}</td>
+                                </tr>`).join('')}
+                        </tbody>
+                    </table>`;
+            } catch (error) {
+                handleApiError(error, 'loading loyalty history');
+            }
+        }
+
+        loadCustomers();
+    </script>
+</body>
+
+</html>

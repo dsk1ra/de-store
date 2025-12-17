@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DE-Store - Fulfilment</title>
+    <link rel="stylesheet" href="../assets/css/styles.css">
+</head>
+
+<body>
+    <div class="header">
+        <div class="header-left">
+            <button class="back-btn" onclick="goToDashboard()">← Dashboard</button>
+            <h1>Fulfilment</h1>
+        </div>
+        <div class="user-info">
+            <span class="user-name" id="userName">Loading...</span>
+            <button class="logout-btn" onclick="handleLogout()">Logout</button>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="page-section">
+            <h2>Shipments</h2>
+            <p class="section-description">
+                Created by the saga's last step, then dispatched and delivered on a timer standing in
+                for a warehouse and a courier.
+            </p>
+
+            <div class="form-actions">
+                <button class="btn btn-primary" onclick="loadShipments(event)">Refresh</button>
+                <label class="inline-toggle">
+                    <input type="checkbox" id="autoRefresh" onchange="toggleAuto()"> Auto-refresh
+                </label>
+            </div>
+
+            <div id="shipmentsTable"></div>
+        </div>
+
+        <div class="page-section">
+            <h2>Find by Order</h2>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="orderId">Order ID</label>
+                    <input type="text" id="orderId" placeholder="Order ID">
+                </div>
+                <div class="form-actions full-width">
+                    <button class="btn btn-primary" onclick="findByOrder(event)">Find</button>
+                </div>
+            </div>
+            <div id="orderShipment" class="response-area" style="display:none;"></div>
+        </div>
+    </div>
+
+    <script src="../assets/js/utils.js"></script>
+    <script>
+        checkAuth();
+        initializePageHeader();
+
+        let timer = null;
+
+        function toggleAuto() {
+            if (document.getElementById('autoRefresh').checked) {
+                timer = setInterval(loadShipments, 5000);
+            } else {
+                clearInterval(timer);
+            }
+        }
+
+        async function loadShipments(event) {
+            if (event) event.preventDefault();
+            try {
+                const response = await fetch(`${BASE_URL}/api/fulfilment/shipments`, { headers: getHeaders() });
+                const data = await response.json();
+                const shipments = data.data || [];
+                const target = document.getElementById('shipmentsTable');
+
+                if (!shipments.length) {
+                    target.innerHTML = '<p class="empty-state">No shipments yet.</p>';
+                    return;
+                }
+
+                target.innerHTML = `
+                    <table class="data-table">
+                        <thead>
+                            <tr><th>Shipment</th><th>Order</th><th>Status</th><th>Carrier</th>
+                                <th>Tracking</th><th>Items</th><th>Created</th><th>Dispatched</th><th>Delivered</th></tr>
+                        </thead>
+                        <tbody>
+                            ${shipments.map(s => `
+                                <tr>
+                                    <td class="mono">${s.shipmentId.substring(0, 8)}</td>
+                                    <td class="mono">${s.orderId.substring(0, 8)}</td>
+                                    <td><span class="status status-${s.status.toLowerCase()}">${s.status}</span></td>
+                                    <td>${s.carrier || '—'}</td>
+                                    <td class="mono">${s.trackingReference || '—'}</td>
+                                    <td>${s.itemCount}</td>
+                                    <td>${formatDate(s.createdAt)}</td>
+                                    <td>${s.dispatchedAt ? formatDate(s.dispatchedAt) : '—'}</td>
+                                    <td>${s.deliveredAt ? formatDate(s.deliveredAt) : '—'}</td>
+                                </tr>`).join('')}
+                        </tbody>
+                    </table>`;
+            } catch (error) {
+                handleApiError(error, 'loading shipments');
+            }
+        }
+
+        async function findByOrder(event) {
+            event.preventDefault();
+            const orderId = document.getElementById('orderId').value;
+            if (!orderId) return;
+
+            try {
+                const response = await fetch(`${BASE_URL}/api/fulfilment/orders/${orderId}/shipment`, { headers: getHeaders() });
+                const data = await response.json();
+                showResponse('orderShipment', data, !response.ok);
+            } catch (error) {
+                handleApiError(error, 'finding shipment');
+            }
+        }
+
+        loadShipments();
+    </script>
+</body>
+
+</html>

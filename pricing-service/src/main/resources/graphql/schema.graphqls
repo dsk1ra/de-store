@@ -1,0 +1,24 @@
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
+
+"""Pricing owns the Product entity: identity, name and price."""
+type Product @key(fields: "productCode") {
+  productCode: String!
+  productName: String!
+  basePrice: Float!
+  promotions: [Promotion!]!
+}
+
+type Promotion {
+  promotionCode: String!
+  promotionName: String
+  promotionType: String!
+  startDate: String
+  endDate: String
+}
+
+type Query {
+  product(productCode: String!): Product
+  products: [Product!]!
+  activePromotions: [Promotion!]!
+}

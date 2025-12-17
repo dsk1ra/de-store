@@ -1,0 +1,33 @@
+# Composition input for `rover supergraph compose`. Each service owns its schema
+# file; the router only ever sees the composed result.
+federation_version: =2.9.3
+
+subgraphs:
+  pricing:
+    routing_url: http://pricing-service:8082/graphql
+    schema:
+      file: ../pricing-service/src/main/resources/graphql/schema.graphqls
+  inventory:
+    routing_url: http://inventory-service:8083/graphql
+    schema:
+      file: ../inventory-service/src/main/resources/graphql/schema.graphqls
+  finance:
+    routing_url: http://finance-service:8084/graphql
+    schema:
+      file: ../finance-service/src/main/resources/graphql/schema.graphqls
+  order:
+    routing_url: http://order-service:8086/graphql
+    schema:
+      file: ../order-service/src/main/resources/graphql/schema.graphqls
+  fulfilment:
+    routing_url: http://fulfilment-service:8087/graphql
+    schema:
+      file: ../fulfilment-service/src/main/resources/graphql/schema.graphqls
+  client:
+    routing_url: http://client-service:8088/graphql
+    schema:
+      file: ../client-service/src/main/resources/graphql/schema.graphqls
+  analytics:
+    routing_url: http://analytics-service:8089/graphql
+    schema:
+      file: ../analytics-service/src/main/resources/graphql/schema.graphqls

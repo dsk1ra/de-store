@@ -389,3 +389,122 @@ textarea {
         margin-bottom: 10px;
     }
 }
+
+/* ---------------------------------------------------------------- data tables */
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 15px;
+    font-size: 14px;
+}
+
+.data-table th {
+    text-align: left;
+    padding: 10px 12px;
+    background: #f5f6f8;
+    border-bottom: 2px solid #e1e4e8;
+    font-weight: 600;
+    color: #444;
+}
+
+.data-table td {
+    padding: 10px 12px;
+    border-bottom: 1px solid #eceef0;
+}
+
+.data-table tbody tr:hover {
+    background: #fafbfc;
+    cursor: pointer;
+}
+
+.mono {
+    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-size: 13px;
+}
+
+textarea.mono {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #d8dce0;
+    border-radius: 6px;
+    line-height: 1.5;
+}
+
+.empty-state {
+    padding: 24px;
+    text-align: center;
+    color: #8a9099;
+    font-style: italic;
+}
+
+/* status pills: order, saga step, shipment and loyalty tier all share the palette */
+
+.status {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+    background: #eceef0;
+    color: #555;
+}
+
+.status-confirmed,
+.status-completed,
+.status-delivered,
+.status-approved {
+    background: #e3f6e8;
+    color: #1a7f37;
+}
+
+.status-pending,
+.status-started,
+.status-created {
+    background: #fff4e0;
+    color: #9a6700;
+}
+
+.status-cancelled,
+.status-failed,
+.status-rejected {
+    background: #fde8e8;
+    color: #b42318;
+}
+
+.status-compensated,
+.status-skipped,
+.status-dispatched {
+    background: #e8f0fe;
+    color: #1a56b4;
+}
+
+.status-bronze { background: #f4e6d8; color: #8a5a2b; }
+.status-silver { background: #eceff1; color: #5c6a72; }
+.status-gold { background: #fdf3d3; color: #91731a; }
+.status-platinum { background: #e8eaf6; color: #3f4a8a; }
+
+/* ---------------------------------------------------------------- order items */
+
+.item-row {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.item-row .item-code {
+    flex: 3;
+}
+
+.item-row .item-qty {
+    flex: 1;
+}
+
+.inline-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 12px;
+    font-size: 14px;
+    color: #555;
+}
