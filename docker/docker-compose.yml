@@ -417,6 +417,19 @@ services:
     networks: [destore-network]
     restart: unless-stopped
 
+  # The operations console is static files; nginx serves them so the browser has a
+  # real origin. Mounted read-only, so an edit is live on refresh with no rebuild.
+  web:
+    image: nginx:alpine
+    container_name: destore-web
+    ports: ["8000:80"]
+    volumes:
+      - ../web:/usr/share/nginx/html:ro
+    depends_on:
+      - api-gateway
+    networks: [destore-network]
+    restart: unless-stopped
+
 volumes:
   postgres-auth-data:
   postgres-pricing-data:
