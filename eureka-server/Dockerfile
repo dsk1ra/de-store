@@ -1,4 +1,4 @@
-FROM eclipse-temurin:17-jre
+FROM docker.io/library/eclipse-temurin:17-jre
 
 WORKDIR /app
 
