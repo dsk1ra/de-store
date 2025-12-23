@@ -101,7 +101,7 @@ Then:
 
 | | |
 |---|---|
-| Web console | open `web/index.html` |
+| Web console | http://localhost:8000 |
 | API gateway | http://localhost:8080 |
 | Federated graph | http://localhost:4000/graphql |
 | Eureka | http://localhost:8761 |

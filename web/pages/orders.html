@@ -89,7 +89,7 @@
                 </div>
             </div>
 
-            <div id="ordersTable"></div>
+            <div id="ordersTable" class="result-panel"></div>
         </div>
 
         <div class="page-section">
@@ -106,7 +106,7 @@
                 </div>
             </div>
 
-            <div id="sagaTimeline"></div>
+            <div id="sagaTimeline" class="result-panel"></div>
         </div>
     </div>
 
@@ -154,11 +154,10 @@
                 showResponse('placeResponse', data, !response.ok);
 
                 if (response.ok) {
-                    const orderId = data.data.orderId;
-                    document.getElementById('sagaOrderId').value = orderId;
                     showSuccess('Order accepted, saga running');
-                    // the saga needs a moment before the read model catches up
-                    setTimeout(() => { loadOrders(); loadSaga(); }, 2500);
+                    // The saga panel stays empty until someone presses Show Timeline; it used
+                    // to fill itself in here, then blank again as the id was typed over.
+                    setTimeout(loadOrders, 2500);  // the read model needs a moment
                 }
             } catch (error) {
                 handleApiError(error, 'placing order');
@@ -238,7 +237,7 @@
 
                 const { saga, steps } = data.data;
                 document.getElementById('sagaTimeline').innerHTML = `
-                    <p><strong>${saga.status}</strong>${saga.failureReason ? ' — ' + saga.failureReason : ''}</p>
+                    <p><strong>${saga.status}</strong>${saga.failureReason ? ': ' + saga.failureReason : ''}</p>
                     <table class="data-table">
                         <thead><tr><th>Step</th><th>Status</th><th>Detail</th><th>At</th></tr></thead>
                         <tbody>

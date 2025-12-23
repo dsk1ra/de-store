@@ -4,210 +4,143 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DE-Store - Dashboard</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
-            background: #e8eaed;
-            min-height: 100vh;
-        }
-
-        .header {
-            background: #1e3a5f;
-            color: white;
-            padding: 20px 30px;
-            border-bottom: 1px solid #0d1f35;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .header h1 {
-            font-size: 1.5em;
-            font-weight: 600;
-        }
-
-        .user-info {
-            display: flex;
-            align-items: center;
-            gap: 20px;
-        }
-
-        .user-name {
-            font-size: 0.9em;
-            opacity: 0.9;
-        }
-
-        .logout-btn {
-            padding: 8px 16px;
-            background: #2c4f7c;
-            border: 1px solid #3d5f8a;
-            border-radius: 3px;
-            color: white;
-            cursor: pointer;
-            font-size: 0.9em;
-        }
-
-        .logout-btn:hover {
-            background: #3d5f8a;
-        }
-
-        .container {
-            max-width: 1200px;
-            margin: 40px auto;
-            padding: 0 20px;
-        }
-
-        .welcome-section {
-            background: white;
-            padding: 30px;
-            border: 1px solid #d1d5db;
-            margin-bottom: 40px;
-        }
-
-        .welcome-section h2 {
-            color: #2c3e50;
-            font-size: 1.8em;
-            margin-bottom: 10px;
-        }
-
-        .welcome-section p {
-            color: #7f8c8d;
-            font-size: 1em;
-        }
-
-        .services-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-            gap: 25px;
-        }
-
-        .service-card {
-            background: white;
-            padding: 30px;
-            border: 1px solid #d1d5db;
-            cursor: pointer;
-        }
-
-        .service-card:hover {
-            border-color: #1e3a5f;
-            background: #f9fafb;
-        }
-
-        .service-card h3 {
-            color: #2c3e50;
-            font-size: 1.4em;
-            margin-bottom: 10px;
-        }
-
-        .service-card p {
-            color: #7f8c8d;
-            font-size: 0.95em;
-            line-height: 1.6;
-        }
-
-        @media (max-width: 768px) {
-            .services-grid {
-                grid-template-columns: 1fr;
-            }
-        }
-    </style>
+    <title>DE-Store - Overview</title>
+    <link rel="stylesheet" href="../assets/css/styles.css">
 </head>
 
 <body>
     <div class="header">
-        <h1>DE-Store Dashboard</h1>
-        <div class="user-info">
-            <span class="user-name" id="userName">Loading...</span>
-            <button class="logout-btn" onclick="handleLogout()">Logout</button>
+        <div class="header-left">
+            <h1>Overview</h1>
         </div>
     </div>
 
     <div class="container">
-        <div class="welcome-section">
-            <h2>Welcome to DE-Store</h2>
-            <p>Select a service below to manage your store operations</p>
+        <div class="page-section">
+            <h2>Estate</h2>
+            <p class="section-description">
+                Every route through the gateway carries its own circuit breaker. Closed means traffic is
+                flowing; open means the breaker tripped and calls are being served the fallback instead.
+            </p>
+
+            <div class="button-group">
+                <button class="btn btn-secondary" id="refreshBtn" onclick="loadEstate(event)">Refresh</button>
+                <label class="inline-toggle">
+                    <input type="checkbox" id="autoRefresh" checked> Refresh every 15s
+                </label>
+            </div>
+
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Route</th>
+                        <th>Breaker</th>
+                        <th>Failure rate</th>
+                        <th class="num">Buffered calls</th>
+                        <th class="num">Failed</th>
+                    </tr>
+                </thead>
+                <tbody id="estateBody">
+                    <tr>
+                        <td colspan="5" class="empty-state">Not loaded yet.</td>
+                    </tr>
+                </tbody>
+            </table>
+            <p class="section-description" id="estateFoot" style="margin-top:10px"></p>
         </div>
 
-        <div class="services-grid">
-            <div class="service-card pricing" onclick="navigateToService('pricing.html')">
-                <h3>Pricing Service</h3>
-                <p>Manage product pricing, promotions, and discounts</p>
-            </div>
-
-            <div class="service-card inventory" onclick="navigateToService('inventory.html')">
-                <h3>Inventory Service</h3>
-                <p>Track and manage product inventory across stores</p>
-            </div>
-
-            <div class="service-card finance" onclick="navigateToService('finance.html')">
-                <h3>Finance Service</h3>
-                <p>Handle financial approvals and the external Enabling system</p>
-            </div>
-
-            <div class="service-card orders" onclick="navigateToService('orders.html')">
-                <h3>Orders</h3>
-                <p>Place orders and follow the saga step by step, compensations included</p>
-            </div>
-
-            <div class="service-card fulfilment" onclick="navigateToService('fulfilment.html')">
-                <h3>Fulfilment</h3>
-                <p>Track shipments from created through dispatched to delivered</p>
-            </div>
-
-            <div class="service-card clients" onclick="navigateToService('clients.html')">
-                <h3>Client Services</h3>
-                <p>Customers, loyalty points and tier progression</p>
-            </div>
-
-            <div class="service-card graph" onclick="navigateToService('graph.html')">
-                <h3>Federated Graph</h3>
-                <p>Query every service through one GraphQL endpoint</p>
+        <div class="page-section">
+            <h2>Session</h2>
+            <div class="config-display">
+                <div class="config-item">
+                    <span class="config-label">Operator</span>
+                    <span class="config-value" id="sessOperator">&mdash;</span>
+                </div>
+                <div class="config-item">
+                    <span class="config-label">Role</span>
+                    <span class="config-value" id="sessRole">&mdash;</span>
+                </div>
+                <div class="config-item">
+                    <span class="config-label">Gateway</span>
+                    <span class="config-value" id="sessGateway">&mdash;</span>
+                </div>
+                <div class="config-item">
+                    <span class="config-label">Token expires</span>
+                    <span class="config-value" id="sessExpiry">&mdash;</span>
+                </div>
             </div>
         </div>
     </div>
 
+    <script src="../assets/js/utils.js"></script>
     <script>
-        // Check authentication
-        function checkAuth() {
-            const token = sessionStorage.getItem('accessToken');
-            const username = sessionStorage.getItem('username');
+        checkAuth();
+        initializePageHeader();
 
-            if (!token || !username) {
-                window.location.href = '../login.html';
-                return false;
-            }
+        document.getElementById('sessOperator').textContent = sessionStorage.getItem('username') || '—';
+        document.getElementById('sessRole').textContent = sessionStorage.getItem('role') || '—';
+        document.getElementById('sessGateway').textContent = BASE_URL.replace(/^https?:\/\//, '');
+        document.getElementById('sessExpiry').textContent = tokenExpiry();
 
-            return true;
-        }
-
-        // Initialize page
-        window.addEventListener('DOMContentLoaded', () => {
-            if (checkAuth()) {
-                const username = sessionStorage.getItem('username');
-                const role = sessionStorage.getItem('role');
-                document.getElementById('userName').textContent = `${username} (${role})`;
-            }
-        });
-
-        // Navigate to service
-        function navigateToService(page) {
-            window.location.href = page;
-        }
-
-        // Logout
-        function handleLogout() {
-            if (confirm('Are you sure you want to logout?')) {
-                sessionStorage.clear();
-                window.location.href = '../login.html';
+        // exp out of the JWT payload, so the operator knows when they will be kicked out
+        function tokenExpiry() {
+            try {
+                const payload = JSON.parse(atob(sessionStorage.getItem('accessToken').split('.')[1]));
+                return payload.exp ? new Date(payload.exp * 1000).toLocaleTimeString() : '—';
+            } catch {
+                return '—';
             }
         }
+
+        function stateClass(state) {
+            if (state === 'CLOSED') return 'status status-confirmed';
+            if (state === 'OPEN' || state === 'FORCED_OPEN') return 'status status-failed';
+            return 'status status-pending';
+        }
+
+        async function loadEstate(event) {
+            const btn = event ? event.target : document.getElementById('refreshBtn');
+            const body = document.getElementById('estateBody');
+            const foot = document.getElementById('estateFoot');
+
+            showLoading(btn);
+            try {
+                const res = await fetch(`${BASE_URL}/actuator/circuitbreakers`);
+                if (!res.ok) throw new Error(`gateway answered ${res.status}`);
+                const breakers = (await res.json()).circuitBreakers || {};
+                const names = Object.keys(breakers).sort();
+
+                if (!names.length) {
+                    body.innerHTML = '<tr><td colspan="5" class="empty-state">The gateway reports no breakers.</td></tr>';
+                } else {
+                    body.innerHTML = names.map(name => {
+                        const b = breakers[name];
+                        return `<tr>
+                            <td>${name}</td>
+                            <td><span class="${stateClass(b.state)}">${b.state}</span></td>
+                            <td>${b.failureRate === '-1.0%' ? 'no data' : b.failureRate}</td>
+                            <td class="num">${b.bufferedCalls ?? 0}</td>
+                            <td class="num">${b.failedCalls ?? 0}</td>
+                        </tr>`;
+                    }).join('');
+                }
+                foot.textContent = `Read from ${BASE_URL}/actuator/circuitbreakers at ${new Date().toLocaleTimeString()}.`;
+            } catch (err) {
+                // browsers punctuate their own network errors, some of them do not
+                const why = err.message.replace(/\.$/, '');
+                body.innerHTML = `<tr><td colspan="5" class="empty-state">
+                    No answer from the gateway on ${BASE_URL} &mdash; ${why}.
+                    Start the estate with docker compose up, then refresh.</td></tr>`;
+                foot.textContent = '';
+            } finally {
+                hideLoading(btn);
+            }
+        }
+
+        loadEstate();
+        setInterval(() => {
+            if (document.getElementById('autoRefresh').checked) loadEstate();
+        }, 15000);
     </script>
 </body>
 

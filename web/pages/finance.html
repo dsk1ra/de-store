@@ -387,7 +387,7 @@
         async function loadSimulatorConfig() {
             try {
                 // Get external finance service config
-                const enablingResponse = await fetch('http://localhost:9000/api/finance-approval/config', {
+                const enablingResponse = await fetch(`${BASE_URL}/api/finance-approval/config`, {
                     method: 'GET',
                     headers: { 'Content-Type': 'application/json' }
                 });
@@ -420,13 +420,13 @@
                 showLoading(btn);
 
                 // Update external finance service config
-                const config = {
+                const configUpdate = {
                     approvalThreshold: parseFloat(document.getElementById('approvalThreshold').value),
                     processingDelayMs: parseInt(document.getElementById('processingDelay').value),
                     autoApproveEnabled: document.getElementById('autoApproveEnabled').value === 'true'
                 };
 
-                const response = await fetch('http://localhost:9000/api/finance-approval/config', {
+                const response = await fetch(`${BASE_URL}/api/finance-approval/config`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(configUpdate)
@@ -460,4 +460,4 @@
     </script>
 </body>
 
-</html>
+</html>

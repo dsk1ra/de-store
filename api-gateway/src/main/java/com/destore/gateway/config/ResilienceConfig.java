@@ -26,7 +26,13 @@ public class ResilienceConfig {
     public Customizer<ReactiveResilience4JCircuitBreakerFactory> downstreamDefaults() {
         return factory -> factory.configureDefault(id -> new Resilience4JConfigBuilder(id)
                 .circuitBreakerConfig(CircuitBreakerConfig.custom()
-                        .slidingWindowSize(10)
+                        // A ten-call window makes every single blip 10% of the record and
+                        // trips a route on three consecutive failures, which is why the
+                        // console showed the same figures on every row: each breaker was
+                        // saturated by the first ten reads. Measure the rate over real
+                        // traffic, but start evaluating it well before the window fills.
+                        .slidingWindowSize(100)
+                        .minimumNumberOfCalls(20)
                         .failureRateThreshold(50)
                         .waitDurationInOpenState(Duration.ofSeconds(30))
                         .permittedNumberOfCallsInHalfOpenState(3)
