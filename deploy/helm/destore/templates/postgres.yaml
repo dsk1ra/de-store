@@ -1,0 +1,74 @@
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.db }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-{{ $svc.db }}
+  labels:
+    {{- include "destore.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: postgres-{{ $svc.db }}
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: postgres-{{ $svc.db }}
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-{{ $svc.db }}
+  labels:
+    {{- include "destore.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: postgres-{{ $svc.db }}
+spec:
+  serviceName: postgres-{{ $svc.db }}
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres-{{ $svc.db }}
+  template:
+    metadata:
+      labels:
+        {{- include "destore.labels" $ | nindent 8 }}
+        app.kubernetes.io/name: postgres-{{ $svc.db }}
+    spec:
+      containers:
+        - name: postgres
+          image: {{ $.Values.postgres.image }}
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: {{ $svc.db }}_db
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: {name: destore-postgres, key: username}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: destore-postgres, key: password}
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "{{ $.Values.postgres.user }}", "-d", "{{ $svc.db }}_db"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests: {memory: 64Mi, cpu: 20m}
+            limits: {memory: 256Mi}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ $.Values.postgres.storage }}
+{{- end }}
+{{- end }}
