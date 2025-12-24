@@ -1,0 +1,15 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: destore
+nodes:
+  - role: control-plane
+    # ingress-nginx only schedules onto a node carrying this label
+    kubeadmConfigPatches:
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "ingress-ready=true"
+    # Rootless podman cannot bind 80, so the ingress comes out on 8080.
+    extraPortMappings:
+      - {containerPort: 80, hostPort: 8080, protocol: TCP}
