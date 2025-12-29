@@ -26,6 +26,10 @@ public class SecurityConfig {
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/auth/**").permitAll()
+                        // The platform has to be able to read health without a token, or a
+                        // Kubernetes probe gets a 403 and restarts a service that is fine.
+                        // Only the health group: /actuator/** would also open env and metrics.
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .anyRequest().authenticated()
                 );
         

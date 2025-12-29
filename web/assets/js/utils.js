@@ -1,6 +1,8 @@
 // Shared utility functions for DE-Store web interface
 
-const BASE_URL = 'http://localhost:8080';
+// Behind the Kubernetes ingress the console is same-origin; under docker-compose
+// the gateway sits on its own port.
+const BASE_URL = location.port === '8000' ? 'http://localhost:8080' : '';
 
 // Check authentication
 function checkAuth() {
