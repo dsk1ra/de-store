@@ -90,3 +90,8 @@ desktop.ini
 # Database backups
 backup_*.sql
 *.dump
+
+# Terraform — provider binaries and local state. The lock file is committed on purpose.
+deploy/terraform/.terraform/
+*.tfstate
+*.tfstate.*
