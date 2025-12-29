@@ -11,6 +11,9 @@ set -uo pipefail
 
 GATEWAY="${GATEWAY_URL:-http://localhost:8080}"
 GRAPH="${GRAPH_URL:-http://localhost:4000}"
+# 0 when the stack is behind one ingress rather than published port by port:
+#   GATEWAY_URL=http://localhost:8080 GRAPH_URL=http://localhost:8080 DIRECT_HEALTH=0
+DIRECT_HEALTH="${DIRECT_HEALTH:-1}"
 MODE="${1:-}"
 RUN_ID="$(date +%s)"
 SKU="SMOKE-${RUN_ID}"
@@ -53,10 +56,14 @@ wait_for() {
 
 say "Waiting for the stack"
 wait_for "$GATEWAY/auth/health" "api-gateway -> auth-service" || exit 1
-wait_for "http://localhost:8082/actuator/health" "pricing-service" || exit 1
-wait_for "http://localhost:8083/actuator/health" "inventory-service" || exit 1
-wait_for "http://localhost:8086/actuator/health" "order-service" || exit 1
-wait_for "http://localhost:8088/actuator/health" "client-service" || exit 1
+# Compose publishes every service on its own port; behind an ingress only the gateway
+# is reachable, and a pod that is Ready has already passed the same actuator check.
+if [ "$DIRECT_HEALTH" = 1 ]; then
+  wait_for "http://localhost:8082/actuator/health" "pricing-service" || exit 1
+  wait_for "http://localhost:8083/actuator/health" "inventory-service" || exit 1
+  wait_for "http://localhost:8086/actuator/health" "order-service" || exit 1
+  wait_for "http://localhost:8088/actuator/health" "client-service" || exit 1
+fi
 
 # ---------------------------------------------------------------- auth
 
