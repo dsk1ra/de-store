@@ -109,6 +109,16 @@ Then:
 
 Default logins: `admin` / `Admin123!`, `store.manager1` / `Password123!`.
 
+An empty estate is a dull one. To fill it with a catalogue, four stores, a customer book
+and some order history:
+
+```bash
+./scripts/seed-demo.sh              # catalogue, stores, customers, promotions, 40 orders
+./scripts/seed-demo.sh --orders 0   # reference data only
+```
+
+It is safe to re-run — anything already there is left alone.
+
 ## On Kubernetes
 
 Compose runs the estate on one machine. The same estate on a cluster, from a clean
