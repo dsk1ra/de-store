@@ -1,0 +1,8 @@
+{
+  "name": "de-store-demo",
+  "private": true,
+  "type": "module",
+  "description": "Records the console walkthrough used in the README",
+  "scripts": { "record": "node record-demo.mjs" },
+  "devDependencies": { "playwright": "^1.62.1" }
+}

@@ -95,3 +95,8 @@ backup_*.sql
 deploy/terraform/.terraform/
 *.tfstate
 *.tfstate.*
+
+# Demo recording
+scripts/demo/node_modules/
+scripts/demo/.recording/
+docs/demo.webm
