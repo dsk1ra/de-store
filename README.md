@@ -8,6 +8,18 @@ GraphQL graph over the whole estate.
 Built for SET10101 Software Architecture at Edinburgh Napier University, then carried
 past the coursework scope.
 
+## Demo
+
+A walkthrough of all eight console pages: the circuit breaker board, pricing with a
+three-for-two applied, stock and reorder thresholds, an order followed step by step
+through the saga — then the same order with no delivery address, so it fails at the last
+step and compensates everything it had already done — shipments, loyalty tiers, finance
+approval through the external Enabling system, and one federated GraphQL query.
+
+[![The saga compensating a failed order](docs/demo-poster.png)](https://github.com/dsk1ra/de-store/raw/main/docs/demo.mp4)
+
+Recorded by `scripts/demo/record-demo.mjs` against a live stack — see [Running it](#running-it).
+
 ## What it does
 
 | Business requirement | Where it lives |
@@ -155,6 +167,12 @@ deliberately left single-node, are in [deploy/README.md](deploy/README.md) and
 [ADR 5](docs/adr/0005-kubernetes-deployment.md).
 
 ## Checking it works
+
+To re-record the demo after a change:
+
+```bash
+cd scripts/demo && npm install && npm run record   # writes docs/demo.webm and docs/demo.mp4
+```
 
 ```bash
 mvn test                        # unit tests: promotions, delivery, loyalty, saga compensation
