@@ -8,6 +8,18 @@ GraphQL graph over the whole estate.
 Built for SET10101 Software Architecture at Edinburgh Napier University, then carried
 past the coursework scope.
 
+## Demo
+
+A walkthrough of all eight console pages: the circuit breaker board, pricing with a
+three-for-two applied, stock and reorder thresholds, an order followed step by step
+through the saga — then the same order with no delivery address, so it fails at the last
+step and compensates everything it had already done — shipments, loyalty tiers, finance
+approval through the external Enabling system, and one federated GraphQL query.
+
+[![The saga compensating a failed order](docs/demo-poster.png)](https://github.com/dsk1ra/de-store/raw/main/docs/demo.mp4)
+
+Recorded by `scripts/demo/record-demo.mjs` against a live stack — see [Running it](#running-it).
+
 ## What it does
 
 | Business requirement | Where it lives |
@@ -101,7 +113,7 @@ Then:
 
 | | |
 |---|---|
-| Web console | open `web/index.html` |
+| Web console | http://localhost:8000 |
 | API gateway | http://localhost:8080 |
 | Federated graph | http://localhost:4000/graphql |
 | Eureka | http://localhost:8761 |
@@ -109,7 +121,58 @@ Then:
 
 Default logins: `admin` / `Admin123!`, `store.manager1` / `Password123!`.
 
+An empty estate is a dull one. To fill it with a catalogue, four stores, a customer book
+and some order history:
+
+```bash
+./scripts/seed-demo.sh              # catalogue, stores, customers, promotions, 40 orders
+./scripts/seed-demo.sh --orders 0   # reference data only
+```
+
+It is safe to re-run — anything already there is left alone.
+
+## On Kubernetes
+
+Compose runs the estate on one machine. The same estate on a cluster, from a clean
+checkout:
+
+```bash
+./deploy/up.sh                                  # images, kind cluster, images into the node
+terraform -chdir=deploy/terraform init
+terraform -chdir=deploy/terraform apply         # namespace, ingress controller, 52 objects
+```
+
+The console is then at http://localhost:8080/login.html and everything the browser calls
+is same-origin behind one ingress. `apply` waits until every pod is ready, so a green
+apply means the saga will run:
+
+```bash
+GATEWAY_URL=http://localhost:8080 GRAPH_URL=http://localhost:8080 DIRECT_HEALTH=0 \
+  ./scripts/smoke-test.sh --compensate
+```
+
+Almost none of the application changed. The supergraph already names its subgraphs
+`http://pricing-service:8082/graphql` and the gateway already takes
+`INVENTORY_SERVICE_URL=http://inventory-service:8083`, so a Kubernetes Service per
+compose service is most of the port. The exception is one line of Spring Security:
+auth-service permitted only `/auth/**`, so a health probe got a 403 and Kubernetes
+restarted a service that was working. Twelve services differ by port, database and a few
+environment variables, so there is one Deployment template ranging over `values.yaml`
+rather than twelve copies of it.
+
+Terraform owns the namespace, the ingress controller and the chart — identical on kind,
+EKS and GKE. `up.sh` owns the cluster and the images, which is what a cluster module and
+a container registry replace. Moving to EKS is two variables. The details, and what was
+deliberately left single-node, are in [deploy/README.md](deploy/README.md) and
+[ADR 5](docs/adr/0005-kubernetes-deployment.md).
+
 ## Checking it works
+
+To re-record the demo after a change:
+
+```bash
+cd scripts/demo && npm install && npm run record   # writes docs/demo.webm and docs/demo.mp4
+```
 
 ```bash
 mvn test                        # unit tests: promotions, delivery, loyalty, saga compensation
@@ -139,6 +202,7 @@ finance-service/              finance requests, external system integration
 finance-approval-automation/  the external "Enabling" system, simulated
 graph/                        supergraph composition config and the composed schema
 web/                          static console
+deploy/                       Helm chart, Terraform root, kind cluster config
 docs/                         architecture notes and decision records
 ```
 
@@ -149,3 +213,5 @@ docs/                         architecture notes and decision records
 - [ADR 2 — Orchestrated saga](docs/adr/0002-orchestrated-saga.md)
 - [ADR 3 — CQRS read models](docs/adr/0003-cqrs-read-models.md)
 - [ADR 4 — GraphQL federation](docs/adr/0004-graphql-federation.md)
+- [ADR 5 — Kubernetes deployment](docs/adr/0005-kubernetes-deployment.md)
+- [Deploying on Kubernetes](deploy/README.md)

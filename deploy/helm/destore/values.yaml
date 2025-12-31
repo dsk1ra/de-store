@@ -1,0 +1,113 @@
+# Every image comes from one registry. Locally that is the podman store, loaded into
+# the kind node; on EKS or GKE point registry at the ECR or Artifact Registry host and
+# nothing else in this chart changes.
+image:
+  registry: localhost
+  repository: destore
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+
+# A Spring Boot service is ~350 MB resident under load. Requests are deliberately
+# low so 25 pods schedule on one node; the limit plus MaxRAMPercentage is what
+# actually keeps a leaky JVM from taking the node down.
+resources:
+  requests:
+    memory: 256Mi
+    cpu: 50m
+  limits:
+    memory: 768Mi
+javaOpts: "-XX:MaxRAMPercentage=70 -XX:+UseSerialGC"
+
+postgres:
+  image: postgres:15-alpine
+  user: destore
+  # ponytail: dev credential, same as docker-compose. --set postgres.password for
+  # anything real, or point the chart at an external secret.
+  password: destore123
+  storage: 1Gi
+
+kafka:
+  image: apache/kafka:3.9.0
+  clusterId: de-store-kraft-cluster
+  storage: 2Gi
+  retentionHours: 168
+
+zipkin:
+  image: openzipkin/zipkin:3
+
+router:
+  image: ghcr.io/apollographql/router:v1.59.1
+
+web:
+  enabled: true
+
+ingress:
+  enabled: true
+  className: nginx
+  host: ""          # empty = match any host, which is what you want on kind
+
+# The estate. `db` gives a service its own Postgres and wires Kafka, Eureka and
+# Zipkin into it; `env` is for anything a service needs on top. Adding a service
+# is one entry here, no new template.
+services:
+  eureka-server:
+    port: 8761
+
+  auth-service:
+    port: 8081
+    db: auth
+
+  pricing-service:
+    port: 8082
+    db: pricing
+
+  inventory-service:
+    port: 8083
+    db: inventory
+
+  finance-service:
+    port: 8084
+    db: finance
+
+  notification-service:
+    port: 8085
+    db: notification
+
+  order-service:
+    port: 8086
+    db: order
+
+  fulfilment-service:
+    port: 8087
+    db: fulfilment
+
+  client-service:
+    port: 8088
+    db: client
+
+  analytics-service:
+    port: 8089
+    db: analytics
+
+  # Stands in for the third-party approval system. Deliberately off the event bus.
+  finance-approval-automation:
+    port: 9000
+    env:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      MANAGEMENT_ZIPKIN_TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
+      FINANCE_SERVICE_URL: http://finance-service:8084
+
+  api-gateway:
+    port: 8080
+    env:
+      AUTH_SERVICE_URL: http://auth-service:8081
+      PRICING_SERVICE_URL: http://pricing-service:8082
+      INVENTORY_SERVICE_URL: http://inventory-service:8083
+      FINANCE_SERVICE_URL: http://finance-service:8084
+      NOTIFICATION_SERVICE_URL: http://notification-service:8085
+      ORDER_SERVICE_URL: http://order-service:8086
+      FULFILMENT_SERVICE_URL: http://fulfilment-service:8087
+      CLIENT_SERVICE_URL: http://client-service:8088
+      ANALYTICS_SERVICE_URL: http://analytics-service:8089
+      ENABLING_SERVICE_URL: http://finance-approval-automation:9000
+      GRAPH_URL: http://apollo-router:4000

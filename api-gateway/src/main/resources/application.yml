@@ -52,6 +52,11 @@ management:
     web:
       exposure:
         include: health,info,metrics,circuitbreakers
+      # globalcors above only covers routed paths; actuator is served by its own
+      # handler mapping, so the console cannot read breaker state without this
+      cors:
+        allowed-origins: "*"
+        allowed-methods: GET
   tracing:
     sampling:
       probability: 1.0

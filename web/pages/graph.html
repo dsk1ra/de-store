@@ -32,7 +32,7 @@
             <div class="form-grid">
                 <div class="form-group full-width">
                     <label for="query">Query</label>
-                    <textarea id="query" rows="16" class="mono"></textarea>
+                    <textarea id="query" rows="16" class="mono" placeholder="Pick a preset below, or write your own"></textarea>
                 </div>
 
                 <div class="form-actions full-width">
@@ -95,22 +95,26 @@
 }`
         };
 
+        // The box starts empty: a query nobody typed reads as a result nobody asked for.
         function loadSample(name) {
             document.getElementById('query').value = samples[name];
         }
 
-        loadSample('product');
-
         async function runQuery(event) {
             event.preventDefault();
             const btn = event.target;
+            const query = document.getElementById('query').value.trim();
+            if (!query) {
+                showError('Write a query, or pick one of the presets.');
+                return;
+            }
             showLoading(btn);
 
             try {
                 const response = await fetch(`${BASE_URL}/graphql`, {
                     method: 'POST',
                     headers: getHeaders(),
-                    body: JSON.stringify({ query: document.getElementById('query').value })
+                    body: JSON.stringify({ query })
                 });
 
                 const data = await response.json();
